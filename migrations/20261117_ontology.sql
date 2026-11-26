@@ -18,5 +18,5 @@ CREATE TABLE IF NOT EXISTS `dops_ontology` (
   KEY `idx_scope_name` (`client`,`product`,`name`,`del_flag`),
   KEY `idx_scope_status` (`client`,`product`,`status`,`audit_status`,`del_flag`),
   KEY `idx_update_time` (`update_time`,`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='客户业务本体（一行=一套完整本体）';

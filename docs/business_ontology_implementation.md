@@ -46,7 +46,7 @@ service 与 repository 的公开操作使用以下名称；失败后按ID回查�
 | `create_time/update_time` | 毫秒精度时间；对外格式为 `YYYY-MM-DD HH:mm:ss.SSS` |
 | 三个普通索引 | `(client,product,name,del_flag)`、`(client,product,status,audit_status,del_flag)`、`(update_time,id)` |
 
-业务键是 `(client, product, name)`。数据库没有该业务键的唯一约束或生成列；插入及整篇替换都在同一写事务内，以 `SELECT ... FOR UPDATE` 检查未删除行，待审、驳回和停用记录同样占用业务键。默认迁移使用 `utf8mb4_0900_ai_ci`，业务名称判重按数据库排序规则执行；文档内部名称的比较另用 NFKC + casefold。
+业务键是 `(client, product, name)`。数据库没有该业务键的唯一约束或生成列；插入及整篇替换都在同一写事务内，以 `SELECT ... FOR UPDATE` 检查未删除行，待审、驳回和停用记录同样占用业务键。新建表使用 MySQL 5.7 和 8.0 均支持的 `utf8mb4_unicode_ci`；已有表保留其排序规则，业务名称判重按实际数据库排序规则执行。文档内部名称的比较另用 NFKC + casefold。
 
 每次写入显式开启 REPEATABLE READ 事务，成功 commit，异常 rollback，最后分别关闭游标和连接。MySQL 1213 死锁整笔重试一次；仍失败或锁等待超时返回 503。插入遇到 1062 时重新生成一次 UUID。共享连接器按进程懒加载，沿用大小为 5 的连接池，每次操作设置 `utf8mb4`。连接配置来自 `KDB_MYSQL_CONFIG`，缺省使用项目配置路径。
 
