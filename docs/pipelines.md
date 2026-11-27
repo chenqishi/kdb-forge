@@ -58,3 +58,5 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 文档QA和QA+Segment任务支持默认关闭的 `task_info.document_dedup`：解析后检测、可选跳过新文档，或新知识入库验证后精确替换旧文档快照。参数与动作见[文档去重流程](knowledge_dedup.md#文档流程)；普通任务默认和ChatQA入库更新开关保持原值。
 
 待审核相似项整理使用`knowledge_similarity_cleanup`，只消费已有三类关系，默认审核通过优先、否则保留最新待审项；同范围与knowledge_dedup互斥。接口和恢复语义见[整理任务](knowledge_dedup.md#待审核相似知识整理)。
+
+审核页的 `keep_preferred` 通过检索端提交此任务。`reject_marked` 由检索端在请求内直接执行批量审核。[接口返回](api.md#待审核相似项批量处理)

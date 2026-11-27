@@ -5,45 +5,25 @@ from pathlib import Path
 import re
 import tempfile
 import time
-from typing import Literal, Optional
-
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Optional
 
 from kdb.mining.bridges.retrieval import (
     apply_similarity_cleanup, build_similarity_cleanup_store, plan_similarity_cleanup,
 )
 from kdb.mining.tasks.deduplication import _publish, _resource_usage
 from kdb.mining.tasks.status import TaskStatusUpdater
+from kdb.shared.config.knowledge_cleanup import CleanupScope
 from kdb.shared.config.paths import project_path
 
 TASK_TYPE = 'knowledge_similarity_cleanup'
 
 
-class CleanupTaskOptions(BaseModel):
-    model_config = ConfigDict(extra='forbid', strict=True)
-
-    client: str = Field(min_length=1, max_length=255)
-    user: Optional[str] = None
-    index: Optional[str] = None
-    data_type: Literal['qa', 'segment'] = 'qa'
-    quality_level: Optional[Literal['high', 'mid', 'low']] = 'high'
-    relations: list[Literal['duplicate', 'overlap', 'conflict']] = Field(
-        default_factory=lambda: ['duplicate', 'overlap', 'conflict'], min_length=1, max_length=3)
-    keep_rule: Literal['approved_then_newest'] = 'approved_then_newest'
-    dry_run: bool = False
-    batch_size: int = Field(default=200, ge=1, le=500)
+class CleanupTaskOptions(CleanupScope):
     search_config_path: Optional[str] = None
 
 
 def normalize_task_info(task_info):
-    options = CleanupTaskOptions.model_validate(task_info).model_dump()
-    options['index'] = options['index'] if options['index'] is not None else options['client']
-    for key in ('client', 'index'):
-        if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]*', options[key]):
-            raise ValueError(key + ' must identify one index; wildcards and lists are forbidden')
-    if len(set(options['relations'])) != len(options['relations']):
-        raise ValueError('relations must not contain duplicate values')
-    return options
+    return CleanupTaskOptions.model_validate(task_info).model_dump()
 
 
 def plan_summary(plan):
@@ -118,12 +98,12 @@ def run_task(script_dir, task_id, task_info):
                     journal=summary['artifacts']['journal'], batch_size=options['batch_size'],
                     dry_run=options['dry_run'], progress=publish):
                 for result in batch:
-                    handle.write(json.dumps(result, ensure_ascii=False) + '\n')
                     summary['processed'] += 1
                     if result['status'] in ('deleted', 'failed', 'skipped'):
                         summary[result['status']] += 1
                     if len(summary['results']) < 100:
                         summary['results'].append(result)
+                handle.writelines(json.dumps(result, ensure_ascii=False) + '\n' for result in batch)
                 handle.flush()
                 publish()
         summary['results_truncated'] = summary['processed'] > len(summary['results'])
@@ -139,7 +119,10 @@ def run_task(script_dir, task_id, task_info):
             except Exception as status_error:
                 summary['status_error'] = str(status_error)
     finally:
-        (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
-        if store is not None:
-            store.close()
+        summary['results_truncated'] = summary['processed'] > len(summary['results'])
+        try:
+            if store is not None:
+                store.close()
+        finally:
+            (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary

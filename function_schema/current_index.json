@@ -1,5 +1,5 @@
 {
-  "contract_count": 895,
+  "contract_count": 911,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -4433,6 +4433,10 @@
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.plan_cleanup.md"
         },
         {
+          "symbol": "reject_marked",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.reject_marked.md"
+        },
+        {
           "symbol": "relations_for",
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.relations_for.md"
         },
@@ -4464,6 +4468,10 @@
         {
           "symbol": "CleanupStore.refresh",
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.refresh.md"
+        },
+        {
+          "symbol": "CleanupStore.reject_batch",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.reject_batch.md"
         },
         {
           "symbol": "CleanupStore.scan_pending",
@@ -4648,6 +4656,77 @@
         {
           "symbol": "test_submission_guard_checks_both_task_types",
           "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_submission_guard_checks_both_task_types.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/shared/config/knowledge_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "CleanupScope.validate_scope",
+          "schema_file": "function_schema/kdb.shared.config.knowledge_cleanup.CleanupScope.validate_scope.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/entrypoints/http/retrieval/review_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "knowledge_similarity_cleanup",
+          "schema_file": "function_schema/kdb.entrypoints.http.retrieval.review_cleanup.knowledge_similarity_cleanup.md"
+        },
+        {
+          "symbol": "submit_preferred_cleanup",
+          "schema_file": "function_schema/kdb.entrypoints.http.retrieval.review_cleanup.submit_preferred_cleanup.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/retrieval/test_review_cleanup_http.py",
+      "contracts": [
+        {
+          "symbol": "bind_store",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.bind_store.md"
+        },
+        {
+          "symbol": "client",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.client.md"
+        },
+        {
+          "symbol": "test_keep_preferred_submits_then_worker_keeps_one",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_keep_preferred_submits_then_worker_keeps_one.md"
+        },
+        {
+          "symbol": "test_keep_preferred_submits_then_worker_keeps_one.submit",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_keep_preferred_submits_then_worker_keeps_one.submit.md"
+        },
+        {
+          "symbol": "test_partial_bulk_reports_confirmed_reviews",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_partial_bulk_reports_confirmed_reviews.md"
+        },
+        {
+          "symbol": "test_partial_bulk_reports_confirmed_reviews.apply",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_partial_bulk_reports_confirmed_reviews.apply.md"
+        },
+        {
+          "symbol": "test_reject_marked_concurrent_audit_and_lost_ack",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_reject_marked_concurrent_audit_and_lost_ack.md"
+        },
+        {
+          "symbol": "test_reject_marked_concurrent_audit_and_lost_ack.apply",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_reject_marked_concurrent_audit_and_lost_ack.apply.md"
+        },
+        {
+          "symbol": "test_reject_marked_uses_own_relations_with_quality_preview_and_replay",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_reject_marked_uses_own_relations_with_quality_preview_and_replay.md"
+        },
+        {
+          "symbol": "test_rejects_invalid_scope_before_dispatch",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_rejects_invalid_scope_before_dispatch.md"
+        },
+        {
+          "symbol": "test_task_busy_and_unconfirmed_submission",
+          "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_task_busy_and_unconfirmed_submission.md"
         }
       ]
     }

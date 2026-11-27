@@ -1,6 +1,9 @@
-"""Choose survivors from existing, direct knowledge relationships without model calls."""
+"""Use saved knowledge relationships for offline retention and direct review."""
 from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import datetime
+from itertools import islice
+import logging
 from zoneinfo import ZoneInfo
 
 from kdb.retrieval.ingestion.conflict_store import fingerprint
@@ -29,6 +32,44 @@ def relations_for(record, allowed):
             continue
         relations.append({key: item.get(key) for key in ('related_id', 'relation', 'reason')})
     return relations, ignored
+
+
+def reject_marked(store, *, data_type, quality_level, relations, batch_size, dry_run):
+    summary = dict(status='complete', scanned_count=0, matched_count=0, rejected=0,
+                   skipped=0, failed=0, unconfirmed=0)
+    fields = ['data_type', 'del_flag', 'audit_result', 'quality_level', 'similarity_info', 'simility_info']
+    try:
+        with closing(store.scan_pending(data_type, quality_level, batch_size, fields=fields)) as rows:
+            while batch := list(islice(rows, batch_size)):
+                summary['scanned_count'] += len(batch)
+                marked = []
+                for row in batch:
+                    if row['_index'] != store.index or not pending(row, data_type, quality_level):
+                        raise ValueError('cleanup scan returned an out-of-scope record')
+                    matches, _ = relations_for(row, relations)
+                    if matches:
+                        marked.append(row)
+                summary['matched_count'] += len(marked)
+                if marked and not dry_run:
+                    # A lost bulk response can follow a successful write.
+                    summary['unconfirmed'] = len(marked)
+                    for key, count in store.reject_batch(marked).items():
+                        summary[key] += count
+                    summary['unconfirmed'] = 0
+        if summary['failed']:
+            summary['status'] = 'failed'
+        elif summary['skipped']:
+            summary['status'] = 'partial'
+    except Exception:
+        logging.getLogger(__name__).exception('Could not complete marked review for %s', store.index)
+        summary['status'] = 'failed'
+    if summary['rejected'] or summary['unconfirmed']:
+        try:
+            store.refresh()
+        except Exception:
+            logging.getLogger(__name__).exception('Could not refresh marked review for %s', store.index)
+            summary['status'] = 'failed'
+    return summary
 
 
 def compact(record):

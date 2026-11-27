@@ -105,8 +105,12 @@ flowchart TB
   TASK --> DTASK[知识去重任务 tasks/deduplication]
   TASK --> CLEANUP[待审核相似项整理 tasks/similarity_cleanup]
   CLEANUP --> BRIDGE
+  ENTRY --> REVIEW[检索 HTTP：审核已有相似关系]
+  REVIEW -->|keep_preferred：POST /start_task| TASK
+  REVIEW -->|reject_marked：本次请求内驳回| MARKED[ingestion/similarity_cleanup：读取自身标记]
   RET --> CLEANRULE[ingestion/similarity_cleanup：直接关系保留计划]
   CLEANRULE --> CLEANSTORE[similarity_cleanup_store：批量复核 / CAS软删 / journal]
+  MARKED -->|CAS 更新 audit_result| CLEANSTORE
   DOC --> COMMON[挖掘公共模块 common]
   WEB --> COMMON
   CHAT --> COMMON

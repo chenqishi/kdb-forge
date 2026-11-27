@@ -116,4 +116,11 @@ SQL/LLM/ES/MinIO 失败与实际写入数量必须按具体接口和当前契约
 
 ## 待审核相似项批量处理
 
-任务服务6000原`POST /start_task`新增`task_type=knowledge_similarity_cleanup`，client必填；`POST /task_access`提供只读计划/零Token估算；`/task_info`查询结果，停止/重启沿用原路由。仅支持duplicate/overlap/conflict，uncertain参数返回400。同index及类型存在去重或整理任务时返回409，data包含已有task_id/task_type。完整请求、默认值、计数和软删规则见[整理任务](knowledge_dedup.md#待审核相似知识整理)。
+审核页调用检索服务的 `POST /knowledge_similarity_cleanup`，`client` 必填，`index` 默认取 client，`data_type` 默认 qa。两种策略都读取离线挖掘写入的关系。
+
+| cleanup_policy | 执行与返回 | 省略 quality_level |
+| --- | --- | --- |
+| `keep_preferred`（默认） | 通过任务服务的 `POST /start_task` 提交 `knowledge_similarity_cleanup`，返回 `data.task_id`。前端按原 `/task_info` 协议查询。 | high |
+| `reject_marked` | 在本次请求内将自身带有效标记的待审知识设为审核不通过，返回 `data.matched_count` 和 `data.rejected`。 | 全部质量 |
+
+两种策略均支持显式 `quality_level: null`、关系子集和 `dry_run`。请求参数错误返回 422。保留任务遇到同范围已排队或运行的任务返回原 409 回执。驳回时遇到并发修改会跳过对应记录，未能完成的写入返回 500 和已确认的数量。完整示例见[整理与审核规则](knowledge_dedup.md#待审核相似知识整理)。

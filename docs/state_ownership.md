@@ -29,3 +29,5 @@ DedupJob的record_concurrency仅控制当前run调用内的分析线程窗口（
 路由注册接受入口创建的 app；业务模块不创建 Flask/FastAPI 应用，不反向导入入口模块。HTTP 路径、方法、参数、返回、认证与异常传播保持既有协议。
 
 待审相似项整理复用state.dedup_submission_lock、原队列和SQL任务表；knowledge_dedup/knowledge_similarity_cleanup同index及类型互斥。规划图和ES客户端仅由一次任务持有，未引入进程级知识缓存。每批CAS软删前持久化journal，SQL按30秒限频，结果未知时实时读操作标记对账；停止接口同时持久化外层状态及task_result.status。定时提交收到清理任务的409标记busy，不当作去重已经完成。
+
+审核页的 `reject_marked` 复用检索 worker 已持有的 ES 客户端，请求单独持有滚动游标、当批待审记录和计数。并发审核以每条知识的 ES 版本为准。`keep_preferred` 的队列和进度由任务服务持有。

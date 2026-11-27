@@ -1,4 +1,4 @@
-"""ES8 reads and conditional bulk soft deletion for review cleanup."""
+"""ES8 reads, versioned review updates and conditional soft deletion."""
 from datetime import datetime, timezone
 import json
 import os
@@ -21,13 +21,13 @@ class CleanupStore:
         self.index = validate_index(index)
         self.client = engine.get_client_by_index(self.index)
 
-    def scan_pending(self, kind, quality, batch_size):
+    def scan_pending(self, kind, quality, batch_size, *, fields=FIELDS):
         filters = [{'term': {'audit_result': -1}}, {'term': {'del_flag': 0}},
                    {'term': {'data_type': kind}}]
         if quality is not None:
             filters.append({'term': {'quality_level': quality}})
         rows = scan(self.client, index=self.index, size=batch_size, scroll='5m',
-                    query={'query': {'bool': {'filter': filters}}, '_source': FIELDS,
+                    query={'query': {'bool': {'filter': filters}}, '_source': fields,
                            'seq_no_primary_term': True})
         try:
             for hit in rows:
@@ -35,6 +35,29 @@ class CleanupStore:
                        ('_id', '_index', '_seq_no', '_primary_term')}}
         finally:
             rows.close()
+
+    def reject_batch(self, rows):
+        operations = []
+        for row in rows:
+            operations.extend([{'update': {'_index': self.index, '_id': row['_id'],
+                               'if_seq_no': row['_seq_no'], 'if_primary_term': row['_primary_term']}},
+                               {'doc': {'audit_result': 0}}])
+        bulk = self.client.options(max_retries=0).bulk(operations=operations, refresh=False)
+        items = bulk['items']
+        if len(items) != len(rows):
+            raise RuntimeError('incomplete audit bulk response')
+        counts = dict(rejected=0, skipped=0, failed=0)
+        for item, row in zip(items, rows):
+            update = item['update']
+            if update['_id'] != row['_id'] or update['_index'] != self.index:
+                raise RuntimeError('audit bulk response does not match requested knowledge')
+            if update['status'] == 200 and update.get('result') == 'updated':
+                counts['rejected'] += 1
+            elif update['status'] in (404, 409) or update.get('result') == 'noop':
+                counts['skipped'] += 1
+            else:
+                counts['failed'] += 1
+        return counts
 
     def read_many(self, ids):
         if not ids:

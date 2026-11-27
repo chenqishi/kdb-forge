@@ -1,5 +1,6 @@
 from fastapi import HTTPException
 from kdb.entrypoints.http.retrieval.ontology_routes import register_ontology_routes
+from kdb.entrypoints.http.retrieval.review_cleanup import ReviewCleanupResponse, knowledge_similarity_cleanup
 from kdb.entrypoints.http.retrieval.models import DeleteByFileRequest
 from kdb.entrypoints.http.retrieval.models import DeleteByFileResponse
 from kdb.entrypoints.http.retrieval.models import DeleteRequest
@@ -578,4 +579,5 @@ def register_routes(app):
     app.post('/update_by_condition', response_model=UpdateByConditionResponse)(update_by_condition)
     app.post('/modify_knowledge_direct_update', response_model=ModifyKnowledgeResponse)(modify_knowledge_direct_update)
     app.post('/modify_knowledge', response_model=ModifyKnowledgeResponse)(modify_knowledge)
+    app.post('/knowledge_similarity_cleanup', response_model=ReviewCleanupResponse)(knowledge_similarity_cleanup)
     register_ontology_routes(app)

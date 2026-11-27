@@ -118,6 +118,7 @@
 | 任务管理 → 来源管道 | 子进程运行管道 CLI；不是对管道实现的直接 import | [processes.py](../src/kdb/mining/tasks/processes.py)、[管道 CLI](../src/kdb/entrypoints/cli/mining/) |
 | 任务管理 → 知识去重 → 检索桥 | 原任务队列以子进程启动去重任务CLI；控制器负责参数、选取快照、估算、分批、进度及产物，算法仍在retrieval/ingestion | [任务控制器](../src/kdb/mining/tasks/deduplication.py)、[任务CLI](../src/kdb/entrypoints/cli/knowledge_dedup_task.py)、[检索桥](../src/kdb/mining/bridges/retrieval.py) |
 | 任务管理 → 待审相似项整理 → 检索桥 | 无模型调用；先确定直接关系保留清单，再执行批量CAS软删；只处理duplicate/overlap/conflict，共用知识任务互斥 | [任务控制器](../src/kdb/mining/tasks/similarity_cleanup.py)、[关系规划](../src/kdb/retrieval/ingestion/similarity_cleanup.py)、[存储](../src/kdb/retrieval/ingestion/similarity_cleanup_store.py) |
+| 审核页 → 检索服务 → 相似项处理 | `keep_preferred` 提交上述离线任务。`reject_marked` 同步读取当前待审知识的三类已存关系，按 ES 版本将审核状态设为 0。 | [审核入口](../src/kdb/entrypoints/http/retrieval/review_cleanup.py)、[审核规则](../src/kdb/retrieval/ingestion/similarity_cleanup.py)、[接口回归](../tests/retrieval/test_review_cleanup_http.py) |
 | 定时去重 → 任务管理 | 从rf_app_offline_task读取client级配置，依次提交/跟踪现有HTTP任务；同index及类型的提交互斥；结果仍由原任务表持有 | [定时入口](../src/kdb/entrypoints/scheduled/knowledge_dedup.py)、[配置与提交](../src/kdb/mining/tasks/submission/dedup_batch.py)、[提交保护](../src/kdb/mining/tasks/dedup_dispatch.py) |
 | 来源管道 → 检索入库 | 子进程运行 `kdb.entrypoints.cli.retrieval insert_data_to_search_index`；批量入口读取文件并保留质量/审核等适配规则，再调用门面入库 | [文档 QA 阶段](../src/kdb/mining/document/workflows/qa/stages.py)、[文档 QA/段落阶段](../src/kdb/mining/document/workflows/qa_segment/stages.py)、[网页阶段](../src/kdb/mining/web/workflows/qa_segment/stages.py)、[对话阶段](../src/kdb/mining/chat/workflows/qa/stages.py)、[Excel 阶段](../src/kdb/mining/document/workflows/excel/stages.py)、[index_upload.py](../src/kdb/entrypoints/cli/index_upload.py) |
 | 对话问题复盘 → 检索桥 → 检索 | Python 调用；查找已有知识用于覆盖情况分析；文档去重阶段也通过此桥访问检索；web未导入该桥 | [unanswered_review.py](../src/kdb/mining/chat/query_analysis/unanswered_review.py)、[bridges/retrieval.py](../src/kdb/mining/bridges/retrieval.py) |
@@ -162,6 +163,8 @@
 本能力归属知识检索的入库与更新职责；知识条目增长不新增本体条目。条目级比较和效果评估只依据知识标题/正文，来源信息不用于补全判定条件。四级能力及实现映射见[框架图](Architecture_Overview_Diagram.md#去重与冲突能力展开)，参数、结果、策略和运行步骤见[去重说明](knowledge_dedup.md)。
 
 条目关系判断区分一般相关性与实质重复：先识别具体业务事实，主题或措辞相同不能直接认定overlap；完整问答双向可替换才可判duplicate。单条/批量提示词共用该规则，引用校验与真实模型语义评估分别验证。
+
+审核页消费离线写入的关系。`keep_preferred` 通过已有离线任务选择保留项，`reject_marked` 同步驳回自身带有效标记的待审知识。[审核入口与规则](knowledge_dedup.md#待审核相似知识整理)
 
 写入可见性由conflict_store维护：结果标记写入不等周期刷新，conflict_jobs及leader显式比较在结束时统一确认可见；正文修订和软删除立即刷新。journal/CAS仍保护每次更新，刷新失败向任务或工具传播。
 

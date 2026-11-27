@@ -24,7 +24,16 @@ def test_openapi_matches_business_contract():
     actual = deepcopy(service.app.openapi())
     expected = CONTRACT["openapi"]
     added_paths = {"/insert_ontology", "/get_ontology", "/list_ontologies", "/update_ontology",
-                   "/update_ontology_status", "/delete_ontology", "/select_ontology", "/ontology_meta"}
+                   "/update_ontology_status", "/delete_ontology", "/select_ontology", "/ontology_meta",
+                   "/knowledge_similarity_cleanup"}
+    cleanup = actual["paths"]["/knowledge_similarity_cleanup"]["post"]
+    assert cleanup["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith("/ReviewCleanupRequest")
+    assert cleanup["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/ReviewCleanupResponse")
+    schemas = actual["components"]["schemas"]
+    policy = schemas["ReviewCleanupRequest"]["properties"]["cleanup_policy"]
+    assert policy["default"] == "keep_preferred" and set(policy["enum"]) == {"keep_preferred", "reject_marked"}
+    variants = schemas["ReviewCleanupResponse"]["properties"]["data"]["discriminator"]
+    assert variants["propertyName"] == "cleanup_policy" and set(variants["mapping"]) == set(policy["enum"])
     assert set(actual["paths"]) == set(expected["paths"]) | added_paths
     for path in added_paths:
         actual["paths"].pop(path)

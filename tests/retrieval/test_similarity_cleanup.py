@@ -25,6 +25,7 @@ class MemoryStore(CleanupStore):
     def __init__(self, rows):
         self.rows = {r['_id']: copy.deepcopy(r) for r in rows}
         client = Mock()
+        client.options.return_value = client
         client.mget.side_effect = self.mget
         client.bulk.side_effect = self.bulk
         client.indices.refresh.return_value = {'_shards': {'failed': 0}}
@@ -54,11 +55,13 @@ class MemoryStore(CleanupStore):
                 record.update(body['doc'])
                 record['_seq_no'] += 1
                 result = {'_id': meta['_id'], 'status': 200, 'result': 'updated'}
-            items.append({'update': result})
+            items.append({'update': {'_index': meta['_index'], **result}})
         return {'items': items}
 
-    def scan_pending(self, kind, quality, batch_size):
-        return iter(copy.deepcopy([r for r in self.rows.values() if pending(r, kind, quality)]))
+    def scan_pending(self, kind, quality, batch_size, *, fields=None):
+        snapshots = copy.deepcopy([r for r in self.rows.values() if pending(r, kind, quality)])
+        for snapshot in snapshots:
+            yield {k: v for k, v in snapshot.items() if fields is None or k.startswith('_') or k in fields}
 
 
 def deleted(plan):

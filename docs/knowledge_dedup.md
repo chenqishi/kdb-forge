@@ -236,6 +236,21 @@ Shell文件锁防止同机调度脚本重入；服务提交锁的前提是当前
 
 ## 待审核相似知识整理
 
+审核页通过检索服务的 `POST /knowledge_similarity_cleanup` 选择 `cleanup_policy`。两种处理都使用已经保存的离线关系，仅接受 `duplicate`、`overlap`、`conflict`。每次处理一个索引和一种知识类型。
+
+| 审核页请求 | 执行结果 |
+| --- | --- |
+| `{"client":"payoneer_olive","cleanup_policy":"keep_preferred"}` | 任务服务接单后立即返回 `data.task_id`。后台读取完整范围及单向关系，优先保留已审核通过的知识，其余按待审入库时间选取，按计划软删。 |
+| `{"client":"payoneer_olive","cleanup_policy":"reject_marked"}` | 检索服务当场把自身带有效标记的待审记录写为 `audit_result=0`。直接返回扫描数、命中数及实际驳回数。 |
+
+默认策略为 `keep_preferred`，默认质量为 high。`reject_marked` 默认覆盖全部质量。共同参数包括 `index`（默认 client）、`data_type`（默认 qa，可取 segment）、`quality_level`（显式 null 表示全部）、`relations`、`batch_size`、`dry_run`。保留策略的预览也提交为任务，驳回策略的预览同步返回 `matched_count` 并令 `rejected=0`。检索服务从 `KDB_TASK_SERVICE_URL` 读取任务服务地址，默认 `http://127.0.0.1:6000`。
+
+例如只有 B 的标记指向 A 时，`reject_marked` 只驳回 B。A 和 B 互相标记时，两条都会被驳回。这个策略检查当前记录的标记，与对方是否还在待审列表无关。使用 `similarity_info`，只有字段缺失时才读取历史字段 `simility_info`。无效 ID、自引用、跨类型及 uncertain/different 均跳过。写入只赋值 `audit_result`，保留正文、关系和删除状态。批量写入检查扫描时的 ES 版本，遇到并发审核或修改会跳过该条。成功后统一刷新一次，重复调用只处理仍待审的记录。
+
+同步返回中 `status=complete` 表示处理完成，`partial` 表示有并发变化的记录被跳过。系统或逐条写入失败时返回 HTTP 500。`matched_count` 是命中标记的记录数，`rejected` 是 ES 已确认的驳回数，`skipped`、`failed` 和 `unconfirmed` 分别记录并发跳过、逐条失败和回执不确定的记录数。
+
+### 保留优先项任务
+
 `knowledge_similarity_cleanup` 消费已经保存的 `similarity_info`（仅新字段缺失时兼容历史 `simility_info`，新字段为空也不回退），不再次召回、不调用embedding、重排或LLM。通过原任务服务 `POST /start_task` 启动；`POST /task_access` 只读生成计划和零Token估算，`/task_info`、`/stop_task`、`/restart_task` 沿用原协议。
 
 ```json

@@ -6,7 +6,7 @@ The retrieval app and `tests/fixtures/business_retrieval_contract.json`, the cur
 
 ## Outputs
 
-The twelve original OpenAPI paths, request/response models, aliases, defaults and declared validation responses equal the unchanged fixture. The only extra paths are the eight ontology verb paths (seven POST operations and GET /ontology_meta), whose new schemas and responses are covered separately in tests/retrieval/ontology/test_http_contract.py. No startup lifecycle or external I/O executes.
+The twelve original OpenAPI paths, request/response models, aliases, defaults and declared validation responses equal the unchanged fixture. The extended paths include the eight ontology operations and POST /knowledge_similarity_cleanup. The cleanup request declares both policy values and its default. The response exposes task receipts and synchronous counts as a discriminated union. No startup lifecycle or external I/O executes.
 
 ## SQL
 
