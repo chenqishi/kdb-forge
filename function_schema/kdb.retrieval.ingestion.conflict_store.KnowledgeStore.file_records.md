@@ -18,7 +18,7 @@
 
 ## Current behavior
 
-同index ES8边界，候选不限platform/审核，目标可筛audit_result=-1/时间/task_id/未完成。修改先journal，再核对内容/审核及CAS版本；非NotFound读取失败不可隐藏。
+同index ES8边界，ES召回候选不限platform但要求已审核或高质量，目标可筛audit_result=-1/时间/task_id/未完成。修改先journal，再核对内容/审核及CAS版本；非NotFound读取失败不可隐藏。
 
 ## Source
 

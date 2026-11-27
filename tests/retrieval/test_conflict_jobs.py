@@ -1,5 +1,6 @@
 import copy
 from types import SimpleNamespace
+from unittest.mock import Mock
 import pytest
 from kdb.retrieval.ingestion.conflict_jobs import DedupJob
 from kdb.retrieval.ingestion.conflict_store import fingerprint, validate_index
@@ -15,6 +16,7 @@ class Store:
     def __init__(self, rows):
         self.rows = {r['_id']: copy.deepcopy(r) for r in rows}
         self.changes = []
+        self.refresh_pending = Mock()
         self.interface = SimpleNamespace(process_one_data=lambda r, **k: r.update(indexes=[{'text': r['content'], 'embedding': [1]}]) or True)
     def recall(self, r, limit):
         return [copy.deepcopy(x) for x in self.rows.values() if x['_id'] != r['_id'] and not x.get('del_flag') and x['data_type'] == r['data_type']][:limit]
@@ -51,6 +53,28 @@ def test_record_only_different_progress_and_type_scope():
     assert store.rows['new']['dedup_check']['status'] == 'complete'
     assert 'dedup_check' not in store.rows['segment']
     assert all(r['del_flag'] == 0 for r in store.rows.values())
+
+
+@pytest.mark.parametrize('relation', ['duplicate', 'conflict'])
+def test_current_only_keep_old_preserves_candidates(relation):
+    store = Store([row('old', 1), row('reviewed', 2, audit_result=1), row('new', 3)])
+    before = copy.deepcopy(store.rows)
+    report = DedupJob(store, Models(relation)).run([row('new', 3)], policy='keep_old', current_only=True)
+    assert report['status'] == 'complete'
+    assert store.rows['old'] == before['old'] and store.rows['reviewed'] == before['reviewed']
+    assert store.rows['new']['del_flag'] == (1 if relation == 'duplicate' else 0)
+    if relation == 'conflict':
+        assert report['results'][0]['actions'] == []
+
+
+@pytest.mark.parametrize('field,changed', [('quality_level', 'low'), ('from_type', 'pdf')])
+def test_scope_change_after_selection_is_skipped(field, changed):
+    selected = row('new', 3, quality_level='high', from_type='chat_auto')
+    store = Store([row('old', 1), selected])
+    store.rows['new'][field] = changed
+    report = DedupJob(store, Models()).run([selected], policy='keep_old', current_only=True)
+    assert report['skipped'] == 1 and report['processed'] == 0
+    assert store.changes == []
 
 
 @pytest.mark.parametrize('policy,deleted', [('keep_new', 'old'), ('keep_old', 'new')])

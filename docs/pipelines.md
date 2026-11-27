@@ -1,6 +1,6 @@
 # 挖掘管道与任务队列
 
-五条管道的业务实现分别归入 document、web、chat，通过工程入口启动，使用当前解释器和明确的运行目录：
+五条挖掘管道的业务实现分别归入 document、web、chat；增量知识去重复用同一任务系统。各类型通过工程入口启动，使用当前解释器和明确的运行目录：
 
 | `task_type` | 模块 |
 |---|---|
@@ -9,6 +9,8 @@
 | `chat_qa_mining` | `kdb.entrypoints.cli.mining.chat_qa` |
 | `html_qa_segment_mining` | `kdb.entrypoints.cli.mining.html_qa_segment` |
 | `excel_qa_segment_upload` | `kdb.entrypoints.cli.mining.excel_qa_segment_upload` |
+| `knowledge_dedup` | `kdb.entrypoints.cli.knowledge_dedup_task` |
+| `knowledge_similarity_cleanup` | `kdb.entrypoints.cli.knowledge_similarity_cleanup_task` |
 
 ```bash
 python -m kdb.entrypoints.cli.mining.document_qa_segment --script-dir "$PWD" --task-id TASK_ID --task-info '{"files":[],"index_name":"dedicated_test_index"}'
@@ -19,7 +21,11 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 
 ## HTTP 任务队列
 
-`off_task` 的 `POST /start_task` 接收 `task_type` 和 `task_info`，先写 SQL 任务记录再入队，立即返回 `task_id` 与队列/资源占用状态。`GET|POST /task_info` 查询，`POST /stop_task` 停止，`POST /restart_task` 重新排队，`GET /health` 返回队列和资源信息。`POST /task_access` 当前只估算 `document_qa_segment_mining`。
+`off_task` 的 `POST /start_task` 接收 `task_type` 和 `task_info`，先写 SQL 任务记录再入队，立即返回 `task_id` 与队列/资源占用状态。`GET|POST /task_info` 查询，`POST /stop_task` 停止，`POST /restart_task` 重新排队，`GET /health` 返回队列和资源信息。`POST /task_access` 支持 `document_qa_segment_mining` 的原成本估算和 `knowledge_dedup` 的选取/Token估算。
+
+`knowledge_dedup` 只需必填 `task_info.client`，默认处理对应index中待审、high、ChatQA且没有相似结果的QA，丢弃较新的完整重复项。范围、策略、Token及执行产物说明见[知识去重任务](knowledge_dedup.md#任务类型-knowledge_dedup)。它复用原队列/状态表；去重算法仍归 `retrieval/ingestion`，任务控制器经检索桥调用。
+
+该任务的`batch_size=100`控制读取知识，`candidate_batch_size=20`控制每次LLM候选判断，`record_concurrency=4`控制同时分析的知识数（范围1..4）；写入顺序执行，SQL进度按30秒有完成活动时限频发布。主题规则先于重排执行，候选响应省略无用向量。快速入库、离线任务/CLI、Agent比较和文档名判断复用同一批量传输；格式错误有限重试，未通过验证不能完成检查或自动删除。任务结果含CPU时间、平均CPU核心占用和峰值RSS。
 
 `config/task_resource_config.json` 可设置 `max_total_concurrency` 与 `task_resource_usage`。运行中各任务的资源权重总和不得超出上限，任务结束、失败或停止后释放资源。缺配置的任务权重为 1。资源文件加载可能覆盖 `--max-concurrency`，以实际生效配置为准。
 
@@ -47,4 +53,8 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 
 定时接线位于 `kdb.entrypoints.scheduled`，业务实现位于 mining/tasks、mining/chat/reports 与 retrieval/maintenance，由 `scripts/scheduled/` 启动；主要入口为 `chat_mining.sh`、`auto_audit_all_indexes.sh`、`chat_learning_report.sh`。脚本保留锁、日志、水位和退出码语义，真实运行前配置解释器与当前运行资源。修改代码不会自动注册 cron 或启动任务。
 
+知识去重使用 `knowledge_dedup.sh`，由 `mining/tasks/submission/dedup_batch.py` 读取 MySQL `rufitai.rf_app_offline_task` 中启用的 client 配置，再依次提交现有 `knowledge_dedup` 任务。定时入口默认 `record_only`、候选60条一批、知识并发4；手动接口的默认策略保持原值。配置、重复提交保护及恢复规则见[定时去重](knowledge_dedup.md#mysql-定时去重)。
+
 文档QA和QA+Segment任务支持默认关闭的 `task_info.document_dedup`：解析后检测、可选跳过新文档，或新知识入库验证后精确替换旧文档快照。参数与动作见[文档去重流程](knowledge_dedup.md#文档流程)；普通任务默认和ChatQA入库更新开关保持原值。
+
+待审核相似项整理使用`knowledge_similarity_cleanup`，只消费已有三类关系，默认审核通过优先、否则保留最新待审项；同范围与knowledge_dedup互斥。接口和恢复语义见[整理任务](knowledge_dedup.md#待审核相似知识整理)。

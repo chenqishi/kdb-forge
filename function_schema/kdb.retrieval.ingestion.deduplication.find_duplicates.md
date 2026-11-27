@@ -26,3 +26,7 @@ basic_threshold, title_basic_threshold)`。
 ## Source
 
 `src/kdb/retrieval/ingestion/deduplication.py`。SQL 字段依据保留在上面的 SQL 契约中；没有真实 DDL 的部分不宣称完整表结构已核验。
+
+## Candidate batching update
+
+候选先隔离自身，其余一次交给SimilityTools.is_simility_knowledge_many；只将待LLM候选按预算分批。保持原候选顺序、自身规则、阈值、返回文档列表与错误传播。

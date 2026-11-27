@@ -11,4 +11,7 @@
 
 - 业务依赖方向由 scripts/testing/architecture.py 与默认测试约束；状态归属见 docs/state_ownership.md。CSAT 与身份映射属于独立 assistant-data-tools，版本与回退边界见运行配置。
 
-- 四级知识去重的CLI、文档任务参数、默认关闭的admin/leader MCP工具与sell_agents验证见 [去重说明](docs/knowledge_dedup.md)；每次调整职责或依赖同步代码本体及架构图。
+- 四级知识去重的CLI、原队列knowledge_dedup任务（client必填、默认待审high ChatQA、无相似结果）、候选批量/格式校验/有限重试、文档参数、admin/leader MCP及验证见 [去重说明](docs/knowledge_dedup.md)；每次调整职责或依赖同步代码本体及架构图。
+- client级定时去重从MySQL `rf_app_offline_task`读取`knowledge_dedup/enable=1`，默认只记录、客户依次执行；配置与恢复步骤见[定时去重](docs/knowledge_dedup.md#mysql-定时去重)。
+
+- 审核页批量整理已有duplicate/overlap/conflict：knowledge_similarity_cleanup任务，零模型调用、直接关系保留计划、已审核优先/待审保留最新、CAS软删及快照；见[整理任务](docs/knowledge_dedup.md#待审核相似知识整理)。

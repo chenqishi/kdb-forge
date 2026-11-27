@@ -10,7 +10,7 @@
 
 ## Outputs
 
-离线行为验证/明确的测试夹具，不访问生产数据。
+离线行为验证/明确的测试夹具，不访问生产数据。内存写入立即可见，refresh_pending使用无副作用Mock以满足store接口；延迟搜索可见性由test_conflict_refresh单独验证。
 
 ## SQL / ES
 

@@ -101,7 +101,7 @@ python -m kdb.entrypoints.cli.tools.ontology_clone \
 
 | 服务 | 接口 | 主要语义 |
 |---|---|---|
-| off_task | `/start_task`、`/task_info`、`/stop_task`、`/restart_task`、`/health`、`/task_access` | 排队、查询、停止、重启及成本估计，见[管道说明](pipelines.md) |
+| off_task | `/start_task`、`/task_info`、`/stop_task`、`/restart_task`、`/health`、`/task_access` | 原协议支持挖掘及knowledge_dedup任务；去重类型必填client，默认范围、参数和Token见[任务说明](knowledge_dedup.md#任务类型-knowledge_dedup) |
 | files | `GET|HEAD /<bucket>/<object_path>`、`POST /upload`、`POST /upload_from_url`、`GET /health` | 对象读取与上传；upload 为表单，upload_from_url 为 URL 拉取上传 |
 | multilingual | `POST /lang_predict`、`GET /health` | fastText 与语言规则识别，需真实模型 |
 | csat（独立项目） | `POST /csat_report`、`POST /inner_csat_report`、`POST /inner_external_user_id_map` | 满意度及用户映射查询 |
@@ -113,3 +113,7 @@ SQL/LLM/ES/MinIO 失败与实际写入数量必须按具体接口和当前契约
 ## 可选知识去重工具
 
 显式启用后，原检索服务增加隐藏于OpenAPI的 `POST /knowledge_dedup/mcp`，支持initialize/ping/tools/list/tools/call。Bearer凭据由服务端绑定admin、leader和具体index；默认不注册路由。六个工具、输入schema及权限配置见[去重说明](knowledge_dedup.md#sell_agents-接入与权限)。原知识路由/认证/返回保持原协议。
+
+## 待审核相似项批量处理
+
+任务服务6000原`POST /start_task`新增`task_type=knowledge_similarity_cleanup`，client必填；`POST /task_access`提供只读计划/零Token估算；`/task_info`查询结果，停止/重启沿用原路由。仅支持duplicate/overlap/conflict，uncertain参数返回400。同index及类型存在去重或整理任务时返回409，data包含已有task_id/task_type。完整请求、默认值、计数和软删规则见[整理任务](knowledge_dedup.md#待审核相似知识整理)。

@@ -129,7 +129,7 @@ class DedupHarness:
         job = self.job_factory(args.index)
         if name == 'knowledge_dedup_select':
             rows, truncated = collect(job, args)
-            estimates = [estimate_tokens(r, job.limit) for r in rows]
+            estimates = [estimate_tokens(r, job.limit, getattr(getattr(job, 'models', None), 'config', {}).get('llm')) for r in rows]
             return {'index': args.index, 'records': [compact_record(r) for r in rows],
                     'selection_truncated': truncated, 'estimate': {'estimated': True,
                     'input_tokens': sum(e['input_tokens'] for e in estimates),
@@ -160,9 +160,12 @@ class DedupHarness:
             if any(not r or r.get('data_type') != args.data_type or r.get('del_flag', 0) != 0 for r in [current] + candidates):
                 raise ValueError('comparison requires existing, undeleted knowledge of the selected type')
             result = compare_candidates(current, candidates, job.models.rerank, job.models.judge,
-                                        args.threshold, args.min_shared_topics, job.aliases)
+                                        args.threshold, args.min_shared_topics, job.aliases,
+                                        judge_many=getattr(job.models, 'judge_many', None))
             result.update({'current': current, 'candidates': candidates, 'index': args.index, 'scope': 'explicit_candidates'})
             result = job.apply(result, args.policy, dry_run=args.dry_run)
+            if not args.dry_run:
+                job.store.refresh_pending()
             result['current'] = compact_record(result['current'])
             result.pop('candidates')
             result['usage'] = job.models.usage

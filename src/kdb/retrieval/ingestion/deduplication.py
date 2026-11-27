@@ -48,6 +48,10 @@ def find_duplicates(self, data: Dict[str, Any], topK: int = 5,
     duplicates = []
     candidate_titles = [candidate.get('title') for candidate in candidates]
     logging.debug(f"candidate_sim_titles: {candidate_titles}")
+    pending = [candidate for candidate in candidates if candidate.get('_id') != processed_data.get('_id')]
+    options = dict(is_need_llm=is_need_llm, is_only_title=is_only_title,
+                   basic_threshold=basic_threshold, title_basic_threshold=title_basic_threshold)
+    verdicts = iter(self.simility_tools.is_simility_knowledge_many(processed_data, pending, **options) if pending else [])
     for candidate in candidates:
         # 跳过自身
         if candidate.get('_id') == processed_data.get('_id'):
@@ -57,10 +61,7 @@ def find_duplicates(self, data: Dict[str, Any], topK: int = 5,
             continue
 
         # 使用simility_tools判断是否相似
-        if self.simility_tools.is_simility_knowledge(processed_data, candidate, is_need_llm=is_need_llm,
-                                                     is_only_title=is_only_title,
-                                                     basic_threshold=basic_threshold,
-                                                     title_basic_threshold=title_basic_threshold):
+        if next(verdicts):
             duplicates.append(candidate)
 
     return duplicates

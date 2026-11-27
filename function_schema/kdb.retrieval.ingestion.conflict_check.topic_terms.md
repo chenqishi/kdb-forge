@@ -6,15 +6,15 @@
 
 ## Inputs
 
-见源码签名。提取显式keywords及jieba主题词，过滤常见虚词，支持词汇别名。
+知识记录与可选aliases映射。复用keywords、tags、topics、ext_info.topics，兼容字符串或字符串列表；同时提取标题/正文词语。行业词表的全部标准词及别名均可用，client和行业元数据不限制用词。aliases沿用任务级规范词覆盖。
 
 ## Outputs
 
-提取显式keywords及jieba主题词，过滤常见虚词，支持词汇别名。 错误不能算作无重复或完成。
+返回规范主题词set；先统一品牌别名再分词，排除虚词及资源中的通用词（例如条约、要求、平台），不会因同词的多个别名重复计数。已有标签直接复用，缺少时仍可从知识正文提取；词表之外的业务词不被一律丢弃。无需LLM、embedding或数据库，不原地修改记录。词表错误显式抛出。
 
 ## SQL / ES
 
-无SQL。store通过当前ES8接口读写单一index；新增similarity_info(json list)与dedup_check(object)，不修改原审核语义。只有显式apply策略才能修改知识正文或del_flag。
+无SQL/ES；只读进程内行业词表及输入记录。原文仅用于初筛，重复/冲突仍由后续LLM及证据校验决定。
 
 ## Source
 

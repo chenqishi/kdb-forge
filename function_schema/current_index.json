@@ -1,5 +1,5 @@
 {
-  "contract_count": 702,
+  "contract_count": 895,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -294,6 +294,22 @@
         {
           "symbol": "register_routes",
           "schema_file": "function_schema/kdb.entrypoints.http.tasks.routes.register_routes.md"
+        },
+        {
+          "symbol": "start_task",
+          "schema_file": "function_schema/kdb.entrypoints.http.tasks.routes.start_task.md"
+        },
+        {
+          "symbol": "stop_task",
+          "schema_file": "function_schema/kdb.entrypoints.http.tasks.routes.stop_task.md"
+        },
+        {
+          "symbol": "task_access",
+          "schema_file": "function_schema/kdb.entrypoints.http.tasks.routes.task_access.md"
+        },
+        {
+          "symbol": "restart_task",
+          "schema_file": "function_schema/kdb.entrypoints.http.tasks.routes.restart_task.md"
         }
       ]
     },
@@ -344,8 +360,24 @@
           "schema_file": "function_schema/kdb.mining.bridges.retrieval.check_document_duplicate.md"
         },
         {
+          "symbol": "estimate_dedup_tokens",
+          "schema_file": "function_schema/kdb.mining.bridges.retrieval.estimate_dedup_tokens.md"
+        },
+        {
           "symbol": "search_knowledge",
           "schema_file": "function_schema/kdb.mining.bridges.retrieval.search_knowledge.md"
+        },
+        {
+          "symbol": "apply_similarity_cleanup",
+          "schema_file": "function_schema/kdb.mining.bridges.retrieval.apply_similarity_cleanup.md"
+        },
+        {
+          "symbol": "build_similarity_cleanup_store",
+          "schema_file": "function_schema/kdb.mining.bridges.retrieval.build_similarity_cleanup_store.md"
+        },
+        {
+          "symbol": "plan_similarity_cleanup",
+          "schema_file": "function_schema/kdb.mining.bridges.retrieval.plan_similarity_cleanup.md"
         }
       ]
     },
@@ -2179,6 +2211,14 @@
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.DedupJob.__init__.md"
         },
         {
+          "symbol": "DedupJob._analysis_stream",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.DedupJob._analysis_stream.md"
+        },
+        {
+          "symbol": "DedupJob._analyze_isolated",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.DedupJob._analyze_isolated.md"
+        },
+        {
           "symbol": "DedupJob.analyze",
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.DedupJob.analyze.md"
         },
@@ -2195,8 +2235,16 @@
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.estimate_tokens.md"
         },
         {
+          "symbol": "merge_usage",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.merge_usage.md"
+        },
+        {
           "symbol": "newness",
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.newness.md"
+        },
+        {
+          "symbol": "selection_matches",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_jobs.selection_matches.md"
         },
         {
           "symbol": "shortlist",
@@ -2216,8 +2264,16 @@
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models.ModelGateway.judge.md"
         },
         {
+          "symbol": "ModelGateway.judge_many",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models.ModelGateway.judge_many.md"
+        },
+        {
           "symbol": "ModelGateway.names",
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models.ModelGateway.names.md"
+        },
+        {
+          "symbol": "ModelGateway.names_many",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models.ModelGateway.names_many.md"
         },
         {
           "symbol": "ModelGateway.rerank",
@@ -2238,6 +2294,14 @@
         {
           "symbol": "_text_chunks",
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models._text_chunks.md"
+        },
+        {
+          "symbol": "_validate_judgment",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models._validate_judgment.md"
+        },
+        {
+          "symbol": "_validate_name",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_models._validate_name.md"
         },
         {
           "symbol": "judge_pair",
@@ -2292,6 +2356,10 @@
         {
           "symbol": "KnowledgeStore.recall",
           "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_store.KnowledgeStore.recall.md"
+        },
+        {
+          "symbol": "KnowledgeStore.refresh_pending",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.conflict_store.KnowledgeStore.refresh_pending.md"
         },
         {
           "symbol": "KnowledgeStore.scan",
@@ -2369,6 +2437,19 @@
         {
           "symbol": "gen_local_dataset_record_id",
           "schema_file": "function_schema/kdb.retrieval.ingestion.raw_records.gen_local_dataset_record_id.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ingestion/topic_vocabulary.py",
+      "contracts": [
+        {
+          "symbol": "load_vocabulary",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.topic_vocabulary.load_vocabulary.md"
+        },
+        {
+          "symbol": "normalize_term",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.topic_vocabulary.normalize_term.md"
         }
       ]
     },
@@ -2796,6 +2877,22 @@
       "source_file": "src/kdb/shared/clients/structured_llm.py",
       "contracts": [
         {
+          "symbol": "StructuredResponseError.__init__",
+          "schema_file": "function_schema/kdb.shared.clients.structured_llm.StructuredResponseError.__init__.md"
+        },
+        {
+          "symbol": "_reject_constant",
+          "schema_file": "function_schema/kdb.shared.clients.structured_llm._reject_constant.md"
+        },
+        {
+          "symbol": "_unique_object",
+          "schema_file": "function_schema/kdb.shared.clients.structured_llm._unique_object.md"
+        },
+        {
+          "symbol": "parse_response",
+          "schema_file": "function_schema/kdb.shared.clients.structured_llm.parse_response.md"
+        },
+        {
           "symbol": "record_usage",
           "schema_file": "function_schema/kdb.shared.clients.structured_llm.record_usage.md"
         },
@@ -2869,12 +2966,32 @@
           "schema_file": "function_schema/kdb.shared.similarity.knowledge.SimLLMModel.is_simility_knowledge.md"
         },
         {
+          "symbol": "SimLLMModel.is_simility_knowledge_many",
+          "schema_file": "function_schema/kdb.shared.similarity.knowledge.SimLLMModel.is_simility_knowledge_many.md"
+        },
+        {
           "symbol": "SimilityTools.__init__",
           "schema_file": "function_schema/kdb.shared.similarity.knowledge.SimilityTools.__init__.md"
         },
         {
+          "symbol": "SimilityTools._rule_verdict",
+          "schema_file": "function_schema/kdb.shared.similarity.knowledge.SimilityTools._rule_verdict.md"
+        },
+        {
           "symbol": "SimilityTools.is_simility_knowledge",
           "schema_file": "function_schema/kdb.shared.similarity.knowledge.SimilityTools.is_simility_knowledge.md"
+        },
+        {
+          "symbol": "SimilityTools.is_simility_knowledge_many",
+          "schema_file": "function_schema/kdb.shared.similarity.knowledge.SimilityTools.is_simility_knowledge_many.md"
+        },
+        {
+          "symbol": "_confirmed_duplicate",
+          "schema_file": "function_schema/kdb.shared.similarity.knowledge._confirmed_duplicate.md"
+        },
+        {
+          "symbol": "_validate_fast_verdict",
+          "schema_file": "function_schema/kdb.shared.similarity.knowledge._validate_fast_verdict.md"
         }
       ]
     },
@@ -3317,6 +3434,55 @@
       ]
     },
     {
+      "source_file": "tests/retrieval/test_concurrent_dedup.py",
+      "contracts": [
+        {
+          "symbol": "CoordinatedModels.__init__",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.CoordinatedModels.__init__.md"
+        },
+        {
+          "symbol": "CoordinatedModels.judge_many",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.CoordinatedModels.judge_many.md"
+        },
+        {
+          "symbol": "CoordinatedModels.rerank",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.CoordinatedModels.rerank.md"
+        },
+        {
+          "symbol": "test_invalid_record_concurrency",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_invalid_record_concurrency.md"
+        },
+        {
+          "symbol": "test_parallel_analysis_is_bounded_and_writes_are_ordered",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_analysis_is_bounded_and_writes_are_ordered.md"
+        },
+        {
+          "symbol": "test_parallel_analysis_is_bounded_and_writes_are_ordered.patch",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_analysis_is_bounded_and_writes_are_ordered.patch.md"
+        },
+        {
+          "symbol": "test_parallel_failure_usage_is_counted_once",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_failure_usage_is_counted_once.md"
+        },
+        {
+          "symbol": "test_parallel_offline_inputs_remain_sequential",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_offline_inputs_remain_sequential.md"
+        },
+        {
+          "symbol": "test_parallel_rechecks_after_deletion_and_keeps_survivor",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_rechecks_after_deletion_and_keeps_survivor.md"
+        },
+        {
+          "symbol": "test_parallel_selection_change_is_skipped",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_selection_change_is_skipped.md"
+        },
+        {
+          "symbol": "test_parallel_sink_failure_drains_usage",
+          "schema_file": "function_schema/tests.retrieval.test_concurrent_dedup.test_parallel_sink_failure_drains_usage.md"
+        }
+      ]
+    },
+    {
       "source_file": "tests/retrieval/test_conflict_check.py",
       "contracts": [
         {
@@ -3336,6 +3502,14 @@
           "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_increment_batch_uses_same_type_and_reports_truncation.md"
         },
         {
+          "symbol": "test_judge_uses_only_knowledge_text",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_judge_uses_only_knowledge_text.md"
+        },
+        {
+          "symbol": "test_local_filter_precedes_rerank_and_preserves_scores",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_local_filter_precedes_rerank_and_preserves_scores.md"
+        },
+        {
           "symbol": "test_policy_conflict_requires_shared_effective_scope",
           "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_policy_conflict_requires_shared_effective_scope.md"
         },
@@ -3348,10 +3522,6 @@
           "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_rerank_chunks_long_items_without_omission.request.md"
         },
         {
-          "symbol": "test_rerank_preserves_candidate_order_and_usage",
-          "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_rerank_preserves_candidate_order_and_usage.md"
-        },
-        {
           "symbol": "test_rerank_preserves_candidate_order_and_usage.Response.json",
           "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_rerank_preserves_candidate_order_and_usage.Response.json.md"
         },
@@ -3360,12 +3530,16 @@
           "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_rerank_preserves_candidate_order_and_usage.Response.raise_for_status.md"
         },
         {
-          "symbol": "test_unverifiable_quote_is_uncertain_and_errors_are_visible",
-          "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_unverifiable_quote_is_uncertain_and_errors_are_visible.md"
+          "symbol": "test_rerank_preserves_candidate_order_and_usage",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_rerank_preserves_candidate_order_and_usage.md"
         },
         {
           "symbol": "test_unverifiable_quote_is_uncertain_and_errors_are_visible.broken",
           "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_unverifiable_quote_is_uncertain_and_errors_are_visible.broken.md"
+        },
+        {
+          "symbol": "test_unverifiable_quote_is_uncertain_and_errors_are_visible",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_check.test_unverifiable_quote_is_uncertain_and_errors_are_visible.md"
         }
       ]
     },
@@ -3421,6 +3595,10 @@
           "schema_file": "function_schema/tests.retrieval.test_conflict_jobs.test_conflicts_update_old_and_reset_review.md"
         },
         {
+          "symbol": "test_current_only_keep_old_preserves_candidates",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_jobs.test_current_only_keep_old_preserves_candidates.md"
+        },
+        {
           "symbol": "test_dry_run_and_bad_scope",
           "schema_file": "function_schema/tests.retrieval.test_conflict_jobs.test_dry_run_and_bad_scope.md"
         },
@@ -3459,12 +3637,20 @@
         {
           "symbol": "test_record_only_different_progress_and_type_scope",
           "schema_file": "function_schema/tests.retrieval.test_conflict_jobs.test_record_only_different_progress_and_type_scope.md"
+        },
+        {
+          "symbol": "test_scope_change_after_selection_is_skipped",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_jobs.test_scope_change_after_selection_is_skipped.md"
         }
       ]
     },
     {
       "source_file": "tests/retrieval/test_conflict_store.py",
       "contracts": [
+        {
+          "symbol": "test_candidate_policy_reaches_text_and_knn_prefilters",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_candidate_policy_reaches_text_and_knn_prefilters.md"
+        },
         {
           "symbol": "test_incomplete_es_response_cannot_mark_dedup_complete",
           "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_incomplete_es_response_cannot_mark_dedup_complete.md"
@@ -3474,12 +3660,36 @@
           "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_native_recall_reaches_requested_topn.md"
         },
         {
-          "symbol": "test_online_recall_no_score_or_platform_or_audit_filter",
-          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_online_recall_no_score_or_platform_or_audit_filter.md"
+          "symbol": "test_online_recall_reviewed_or_high_quality",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_online_recall_reviewed_or_high_quality.md"
         },
         {
           "symbol": "test_patch_snapshot_and_version_precondition",
           "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_patch_snapshot_and_version_precondition.md"
+        },
+        {
+          "symbol": "test_recall_allows_successful_empty_routes",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_recall_allows_successful_empty_routes.md"
+        },
+        {
+          "symbol": "test_recall_failures_do_not_return_partial_candidates",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_recall_failures_do_not_return_partial_candidates.md"
+        },
+        {
+          "symbol": "test_recall_fuses_shared_candidates_once_per_route",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_recall_fuses_shared_candidates_once_per_route.md"
+        },
+        {
+          "symbol": "test_recall_preserves_semantic_candidates_despite_text_score_scale",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_recall_preserves_semantic_candidates_despite_text_score_scale.md"
+        },
+        {
+          "symbol": "test_recall_rejects_invalid_budget",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_recall_rejects_invalid_budget.md"
+        },
+        {
+          "symbol": "test_recall_rejects_invalid_candidates_from_either_route",
+          "schema_file": "function_schema/tests.retrieval.test_conflict_store.test_recall_rejects_invalid_candidates_from_either_route.md"
         },
         {
           "symbol": "test_scan_increment_resets_after_content_change_and_includes_unaudited_only",
@@ -3705,6 +3915,43 @@
       ]
     },
     {
+      "source_file": "tests/retrieval/test_topic_vocabulary.py",
+      "contracts": [
+        {
+          "symbol": "test_generic_words_cannot_pass_topic_filter",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_generic_words_cannot_pass_topic_filter.md"
+        },
+        {
+          "symbol": "test_industry_groups_are_management_only",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_industry_groups_are_management_only.md"
+        },
+        {
+          "symbol": "test_known_duplicate_signals_survive_topic_filter",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_known_duplicate_signals_survive_topic_filter.md"
+        },
+        {
+          "symbol": "test_reuses_stored_topics",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_reuses_stored_topics.md"
+        },
+        {
+          "symbol": "test_task_aliases_preserve_generic_word_filter",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_task_aliases_preserve_generic_word_filter.md"
+        },
+        {
+          "symbol": "test_unlisted_industry_terms_are_retained",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_unlisted_industry_terms_are_retained.md"
+        },
+        {
+          "symbol": "test_vocabulary_normalizes_aliases",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_vocabulary_normalizes_aliases.md"
+        },
+        {
+          "symbol": "test_vocabulary_rejects_invalid_entries",
+          "schema_file": "function_schema/tests.retrieval.test_topic_vocabulary.test_vocabulary_rejects_invalid_entries.md"
+        }
+      ]
+    },
+    {
       "source_file": "tests/retrieval/test_update_by_condition_count.py",
       "contracts": [
         {
@@ -3786,6 +4033,621 @@
         {
           "symbol": "test_project_config_overlay_and_isolated_fallback",
           "schema_file": "function_schema/tests.shared.test_project_config_loading.test_project_config_overlay_and_isolated_fallback.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/entrypoints/cli/knowledge_dedup_task.py",
+      "contracts": [
+        {
+          "symbol": "main",
+          "schema_file": "function_schema/kdb.entrypoints.cli.knowledge_dedup_task.main.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/tasks/deduplication.py",
+      "contracts": [
+        {
+          "symbol": "_job_for_task",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication._job_for_task.md"
+        },
+        {
+          "symbol": "_publish",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication._publish.md"
+        },
+        {
+          "symbol": "_record_batches",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication._record_batches.md"
+        },
+        {
+          "symbol": "_resource_usage",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication._resource_usage.md"
+        },
+        {
+          "symbol": "_selection_record",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication._selection_record.md"
+        },
+        {
+          "symbol": "_write_result",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication._write_result.md"
+        },
+        {
+          "symbol": "estimate_task",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication.estimate_task.md"
+        },
+        {
+          "symbol": "module",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication.module.md"
+        },
+        {
+          "symbol": "normalize_task_info",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication.normalize_task_info.md"
+        },
+        {
+          "symbol": "run_task",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication.run_task.md"
+        },
+        {
+          "symbol": "run_task.publish_progress",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication.run_task.publish_progress.md"
+        },
+        {
+          "symbol": "select_and_estimate",
+          "schema_file": "function_schema/kdb.mining.tasks.deduplication.select_and_estimate.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/mining/tasks/test_knowledge_dedup_task.py",
+      "contracts": [
+        {
+          "symbol": "task_environment",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.task_environment.md"
+        },
+        {
+          "symbol": "test_cli_reports_success_and_failure",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_cli_reports_success_and_failure.md"
+        },
+        {
+          "symbol": "test_default_processes_all_selected_records_in_batches",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_default_processes_all_selected_records_in_batches.md"
+        },
+        {
+          "symbol": "test_defaults_and_explicit_options",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_defaults_and_explicit_options.md"
+        },
+        {
+          "symbol": "test_estimate_and_dry_run_do_not_write_knowledge",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_estimate_and_dry_run_do_not_write_knowledge.md"
+        },
+        {
+          "symbol": "test_explicit_record_limit_is_reported",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_explicit_record_limit_is_reported.md"
+        },
+        {
+          "symbol": "test_failed_check_remains_retryable",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_failed_check_remains_retryable.md"
+        },
+        {
+          "symbol": "test_failed_status_persistence_prevents_processing",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_failed_status_persistence_prevents_processing.md"
+        },
+        {
+          "symbol": "test_http_submission_and_estimation",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_http_submission_and_estimation.md"
+        },
+        {
+          "symbol": "test_invalid_options",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_invalid_options.md"
+        },
+        {
+          "symbol": "test_no_match_records_empty_results_and_is_not_selected_again",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_no_match_records_empty_results_and_is_not_selected_again.md"
+        },
+        {
+          "symbol": "test_progress_is_throttled_independently_of_read_batch",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_progress_is_throttled_independently_of_read_batch.md"
+        },
+        {
+          "symbol": "test_stop_dedup_updates_status_and_result_atomically",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_stop_dedup_updates_status_and_result_atomically.md"
+        },
+        {
+          "symbol": "test_task_defaults_delete_only_selected_new_duplicate",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_task_defaults_delete_only_selected_new_duplicate.md"
+        },
+        {
+          "symbol": "test_task_process_launch_uses_existing_runtime",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_task_process_launch_uses_existing_runtime.md"
+        },
+        {
+          "symbol": "test_task_with_real_batch_adapter_preserves_jsonl_schema",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_task_with_real_batch_adapter_preserves_jsonl_schema.md"
+        },
+        {
+          "symbol": "test_update_task_status_optional_result_is_one_transaction",
+          "schema_file": "function_schema/tests.mining.tasks.test_knowledge_dedup_task.test_update_task_status_optional_result_is_one_transaction.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/shared/clients/structured_batch.py",
+      "contracts": [
+        {
+          "symbol": "batch_limits",
+          "schema_file": "function_schema/kdb.shared.clients.structured_batch.batch_limits.md"
+        },
+        {
+          "symbol": "request_candidate_batches",
+          "schema_file": "function_schema/kdb.shared.clients.structured_batch.request_candidate_batches.md"
+        },
+        {
+          "symbol": "validate_batch",
+          "schema_file": "function_schema/kdb.shared.clients.structured_batch.validate_batch.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/retrieval/test_batched_dedup.py",
+      "contracts": [
+        {
+          "symbol": "batch_http",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.batch_http.md"
+        },
+        {
+          "symbol": "test_batch_estimate_uses_candidate_budget",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_batch_estimate_uses_candidate_budget.md"
+        },
+        {
+          "symbol": "test_batch_network_failure_counts_unknown_usage",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_batch_network_failure_counts_unknown_usage.md"
+        },
+        {
+          "symbol": "test_budget_splitting_does_not_truncate_text",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_budget_splitting_does_not_truncate_text.md"
+        },
+        {
+          "symbol": "test_cli_and_agent_use_batch_and_keep_formats",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_cli_and_agent_use_batch_and_keep_formats.md"
+        },
+        {
+          "symbol": "test_document_names_batch_and_preserve_format",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_document_names_batch_and_preserve_format.md"
+        },
+        {
+          "symbol": "test_duplicate_or_unknown_ids_invalidate_whole_batch",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_duplicate_or_unknown_ids_invalidate_whole_batch.md"
+        },
+        {
+          "symbol": "test_empty_valid_evidence_is_uncertain_not_duplicate",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_empty_valid_evidence_is_uncertain_not_duplicate.md"
+        },
+        {
+          "symbol": "test_escaped_evidence_keeps_original_text",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_escaped_evidence_keeps_original_text.md"
+        },
+        {
+          "symbol": "test_fast_layer_batches_only_llm_candidates",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_fast_layer_batches_only_llm_candidates.md"
+        },
+        {
+          "symbol": "test_filters_run_before_batch_judgment",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_filters_run_before_batch_judgment.md"
+        },
+        {
+          "symbol": "test_invalid_batch_configuration_fails_before_requests",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_invalid_batch_configuration_fails_before_requests.md"
+        },
+        {
+          "symbol": "test_invalid_document_boolean_cannot_replace_documents",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_invalid_document_boolean_cannot_replace_documents.md"
+        },
+        {
+          "symbol": "test_json_fence_is_accepted",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_json_fence_is_accepted.md"
+        },
+        {
+          "symbol": "test_legacy_check_batch_uses_model_batch",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_legacy_check_batch_uses_model_batch.md"
+        },
+        {
+          "symbol": "test_malformed_batch_splits_once_and_counts_all_usage",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_malformed_batch_splits_once_and_counts_all_usage.md"
+        },
+        {
+          "symbol": "test_missing_or_invalid_items_retry_only_failed_ids",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_missing_or_invalid_items_retry_only_failed_ids.md"
+        },
+        {
+          "symbol": "test_partial_batch_failure_preserves_knowledge",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_partial_batch_failure_preserves_knowledge.md"
+        },
+        {
+          "symbol": "test_progress_failure_does_not_reclassify_skipped_knowledge",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_progress_failure_does_not_reclassify_skipped_knowledge.md"
+        },
+        {
+          "symbol": "test_reordered_batch_preserves_external_comparison_format",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_reordered_batch_preserves_external_comparison_format.md"
+        },
+        {
+          "symbol": "test_sixty_candidates_use_three_requests_and_ignore_metadata",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_sixty_candidates_use_three_requests_and_ignore_metadata.md"
+        },
+        {
+          "symbol": "test_strict_json_rejects_ambiguous_or_incomplete_responses",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_strict_json_rejects_ambiguous_or_incomplete_responses.md"
+        },
+        {
+          "symbol": "test_unrecoverable_failure_is_not_different",
+          "schema_file": "function_schema/tests.retrieval.test_batched_dedup.test_unrecoverable_failure_is_not_different.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/tasks/dedup_dispatch.py",
+      "contracts": [
+        {
+          "symbol": "dedup_submission_guard",
+          "schema_file": "function_schema/kdb.mining.tasks.dedup_dispatch.dedup_submission_guard.md"
+        },
+        {
+          "symbol": "find_dedup_task",
+          "schema_file": "function_schema/kdb.mining.tasks.dedup_dispatch.find_dedup_task.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/tasks/submission/dedup_batch.py",
+      "contracts": [
+        {
+          "symbol": "load_schedules",
+          "schema_file": "function_schema/kdb.mining.tasks.submission.dedup_batch.load_schedules.md"
+        },
+        {
+          "symbol": "run_schedules",
+          "schema_file": "function_schema/kdb.mining.tasks.submission.dedup_batch.run_schedules.md"
+        },
+        {
+          "symbol": "wait_for_task",
+          "schema_file": "function_schema/kdb.mining.tasks.submission.dedup_batch.wait_for_task.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/entrypoints/scheduled/knowledge_dedup.py",
+      "contracts": [
+        {
+          "symbol": "main",
+          "schema_file": "function_schema/kdb.entrypoints.scheduled.knowledge_dedup.main.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/mining/tasks/test_dedup_schedule.py",
+      "contracts": [
+        {
+          "symbol": "completed",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.completed.md"
+        },
+        {
+          "symbol": "config",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.config.md"
+        },
+        {
+          "symbol": "connector",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.connector.md"
+        },
+        {
+          "symbol": "plan",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.plan.md"
+        },
+        {
+          "symbol": "response",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.response.md"
+        },
+        {
+          "symbol": "test_admission_serializes_manual_submissions",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_admission_serializes_manual_submissions.md"
+        },
+        {
+          "symbol": "test_check_reads_mysql_without_submitting",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_check_reads_mysql_without_submitting.md"
+        },
+        {
+          "symbol": "test_conflict_response_tracks_existing_task",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_conflict_response_tracks_existing_task.md"
+        },
+        {
+          "symbol": "test_find_task_uses_index_type_and_recent_submission",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_find_task_uses_index_type_and_recent_submission.md"
+        },
+        {
+          "symbol": "test_monitor_timeout_does_not_stop_task",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_monitor_timeout_does_not_stop_task.md"
+        },
+        {
+          "symbol": "test_restart_respects_active_scope",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_restart_respects_active_scope.md"
+        },
+        {
+          "symbol": "test_schedule_defaults_and_latest_config",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_schedule_defaults_and_latest_config.md"
+        },
+        {
+          "symbol": "test_schedule_invalid_client_does_not_block_others",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_schedule_invalid_client_does_not_block_others.md"
+        },
+        {
+          "symbol": "test_schedule_mysql_failure_is_explicit",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_schedule_mysql_failure_is_explicit.md"
+        },
+        {
+          "symbol": "test_schedule_rejects_duplicate_index_scope",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_schedule_rejects_duplicate_index_scope.md"
+        },
+        {
+          "symbol": "test_scheduler_clients_are_sequential_and_failures_isolated",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_scheduler_clients_are_sequential_and_failures_isolated.md"
+        },
+        {
+          "symbol": "test_scheduler_tracks_existing_task",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_scheduler_tracks_existing_task.md"
+        },
+        {
+          "symbol": "test_submission_timeout_reconciles_without_second_post",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_submission_timeout_reconciles_without_second_post.md"
+        },
+        {
+          "symbol": "test_unconfirmed_submission_stops_new_submissions",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_unconfirmed_submission_stops_new_submissions.md"
+        },
+        {
+          "symbol": "test_wait_recovers_transient_query_failure",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_wait_recovers_transient_query_failure.md"
+        },
+        {
+          "symbol": "test_wait_requires_both_completion_statuses",
+          "schema_file": "function_schema/tests.mining.tasks.test_dedup_schedule.test_wait_requires_both_completion_statuses.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ingestion/similarity_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "apply_cleanup",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.apply_cleanup.md"
+        },
+        {
+          "symbol": "compact",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.compact.md"
+        },
+        {
+          "symbol": "pending",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.pending.md"
+        },
+        {
+          "symbol": "plan_cleanup",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.plan_cleanup.md"
+        },
+        {
+          "symbol": "relations_for",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.relations_for.md"
+        },
+        {
+          "symbol": "retention_rank",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.retention_rank.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ingestion/similarity_cleanup_store.py",
+      "contracts": [
+        {
+          "symbol": "CleanupStore.__init__",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.__init__.md"
+        },
+        {
+          "symbol": "CleanupStore.apply_batch",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.apply_batch.md"
+        },
+        {
+          "symbol": "CleanupStore.close",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.close.md"
+        },
+        {
+          "symbol": "CleanupStore.read_many",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.read_many.md"
+        },
+        {
+          "symbol": "CleanupStore.refresh",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.refresh.md"
+        },
+        {
+          "symbol": "CleanupStore.scan_pending",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.scan_pending.md"
+        },
+        {
+          "symbol": "build_store",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.build_store.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/tasks/similarity_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "estimate_task",
+          "schema_file": "function_schema/kdb.mining.tasks.similarity_cleanup.estimate_task.md"
+        },
+        {
+          "symbol": "normalize_task_info",
+          "schema_file": "function_schema/kdb.mining.tasks.similarity_cleanup.normalize_task_info.md"
+        },
+        {
+          "symbol": "plan_summary",
+          "schema_file": "function_schema/kdb.mining.tasks.similarity_cleanup.plan_summary.md"
+        },
+        {
+          "symbol": "run_task",
+          "schema_file": "function_schema/kdb.mining.tasks.similarity_cleanup.run_task.md"
+        },
+        {
+          "symbol": "run_task.publish",
+          "schema_file": "function_schema/kdb.mining.tasks.similarity_cleanup.run_task.publish.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/entrypoints/cli/knowledge_similarity_cleanup_task.py",
+      "contracts": [
+        {
+          "symbol": "main",
+          "schema_file": "function_schema/kdb.entrypoints.cli.knowledge_similarity_cleanup_task.main.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/retrieval/test_similarity_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "MemoryStore.__init__",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.MemoryStore.__init__.md"
+        },
+        {
+          "symbol": "MemoryStore.bulk",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.MemoryStore.bulk.md"
+        },
+        {
+          "symbol": "MemoryStore.mget",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.MemoryStore.mget.md"
+        },
+        {
+          "symbol": "MemoryStore.scan_pending",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.MemoryStore.scan_pending.md"
+        },
+        {
+          "symbol": "deleted",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.deleted.md"
+        },
+        {
+          "symbol": "edge",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.edge.md"
+        },
+        {
+          "symbol": "row",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.row.md"
+        },
+        {
+          "symbol": "test_approved_anchors_and_no_source_restriction",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_approved_anchors_and_no_source_restriction.md"
+        },
+        {
+          "symbol": "test_bulk_cas_conflict_and_refresh_failure",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_bulk_cas_conflict_and_refresh_failure.md"
+        },
+        {
+          "symbol": "test_bulk_cas_conflict_and_refresh_failure.race",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_bulk_cas_conflict_and_refresh_failure.race.md"
+        },
+        {
+          "symbol": "test_bulk_partial_failure_and_unknown_response_reconciliation",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_bulk_partial_failure_and_unknown_response_reconciliation.md"
+        },
+        {
+          "symbol": "test_bulk_partial_failure_and_unknown_response_reconciliation.timeout_after_one",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_bulk_partial_failure_and_unknown_response_reconciliation.timeout_after_one.md"
+        },
+        {
+          "symbol": "test_changed_target_or_keeper_is_skipped",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_changed_target_or_keeper_is_skipped.md"
+        },
+        {
+          "symbol": "test_deleted_rows_keep_original_content_relations_and_audit",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_deleted_rows_keep_original_content_relations_and_audit.md"
+        },
+        {
+          "symbol": "test_direct_graph_retention_and_one_sided_edges",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_direct_graph_retention_and_one_sided_edges.md"
+        },
+        {
+          "symbol": "test_dry_run_and_repeat_run",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_dry_run_and_repeat_run.md"
+        },
+        {
+          "symbol": "test_order_independence_and_every_deletion_has_final_direct_survivor",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_order_independence_and_every_deletion_has_final_direct_survivor.md"
+        },
+        {
+          "symbol": "test_read_errors_are_not_missing_documents",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_read_errors_are_not_missing_documents.md"
+        },
+        {
+          "symbol": "test_scan_uses_source_and_closes_scroll",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_scan_uses_source_and_closes_scroll.md"
+        },
+        {
+          "symbol": "test_scope_empty_uncertain_and_invalid_targets",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_scope_empty_uncertain_and_invalid_targets.md"
+        },
+        {
+          "symbol": "test_timestamp_and_stale_relationships",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_timestamp_and_stale_relationships.md"
+        },
+        {
+          "symbol": "test_canonical_field_overrides_legacy",
+          "schema_file": "function_schema/tests.retrieval.test_similarity_cleanup.test_canonical_field_overrides_legacy.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/mining/tasks/test_similarity_cleanup_task.py",
+      "contracts": [
+        {
+          "symbol": "environment",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.environment.md"
+        },
+        {
+          "symbol": "test_cleanup_failure_status_and_pre_write_sql_failure",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_cleanup_failure_status_and_pre_write_sql_failure.md"
+        },
+        {
+          "symbol": "test_cleanup_process_and_cli",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_cleanup_process_and_cli.md"
+        },
+        {
+          "symbol": "test_cleanup_progress_is_throttled",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_cleanup_progress_is_throttled.md"
+        },
+        {
+          "symbol": "test_cleanup_readonly_estimate_and_dry_run",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_cleanup_readonly_estimate_and_dry_run.md"
+        },
+        {
+          "symbol": "test_cleanup_stop_updates_both_statuses",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_cleanup_stop_updates_both_statuses.md"
+        },
+        {
+          "symbol": "test_cleanup_task_writes_results_and_zero_usage",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_cleanup_task_writes_results_and_zero_usage.md"
+        },
+        {
+          "symbol": "test_http_cleanup_validation_estimation_and_busy_scope",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_http_cleanup_validation_estimation_and_busy_scope.md"
+        },
+        {
+          "symbol": "test_scheduler_does_not_mistake_cleanup_for_dedup",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_scheduler_does_not_mistake_cleanup_for_dedup.md"
+        },
+        {
+          "symbol": "test_strict_options",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_strict_options.md"
+        },
+        {
+          "symbol": "test_submission_guard_checks_both_task_types",
+          "schema_file": "function_schema/tests.mining.tasks.test_similarity_cleanup_task.test_submission_guard_checks_both_task_types.md"
         }
       ]
     }

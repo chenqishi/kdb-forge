@@ -48,8 +48,14 @@ def check_document(store, models, name, text, *, seed=0, name_check=True, conten
     sample = sample_text(text, seed)
     matches = {}
     if name_check:
-        for existing in store.file_names():
-            verdict = models.names(name, existing)
+        names = list(store.file_names())
+        verdicts = (models.names_many(name, names) if hasattr(models, 'names_many') else
+                    [models.names(name, existing) for existing in names])
+        if len(verdicts) != len(names):
+            raise ValueError('document name results incomplete')
+        for existing, verdict in zip(names, verdicts):
+            if isinstance(verdict, Exception):
+                raise verdict
             if not isinstance(verdict.get('same_document'), bool):
                 raise ValueError('invalid document name verdict')
             if verdict['same_document']:

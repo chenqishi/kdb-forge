@@ -534,7 +534,8 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
                     vector, k=vector_k, filter_query=filter_query,
                     with_inner_hits=with_inner_hits,
                 ))
-        body: Dict[str, Any] = {"must": [filter_query]}
+        filter_key = "filter" if query.get("score_filters") is False else "must"
+        body: Dict[str, Any] = {filter_key: [filter_query]}
         if should:
             body["should"] = should
             body["minimum_should_match"] = 1
@@ -870,7 +871,8 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
         size = 10 if size is None else size
         results: List[Dict[str, Any]] = []
         for binding, names in self._group_indexes(index_names):
-            response = self._search_request(binding.es, names, self._build_search_query(query, vector_k=size or 10), size=size)
+            response = self._search_request(binding.es, names, self._build_search_query(query, vector_k=size or 10),
+                                            size=size, source_excludes=query.get('source_excludes'))
             results.extend(self._hits(response))
         return results
 

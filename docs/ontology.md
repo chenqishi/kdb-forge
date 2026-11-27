@@ -70,7 +70,7 @@
 |---|---|---|
 | 查询与结果整理 | 查找已有知识、多查询、分页、分数整理与聚合 | [search](../src/kdb/retrieval/search/)、[ranking.py](../src/kdb/retrieval/ranking.py)、[statistics.py](../src/kdb/retrieval/statistics.py)；请求和返回适配见 [HTTP 路由](../src/kdb/entrypoints/http/retrieval/routes.py) |
 | 业务本体管理 | 维护业务概念与规则定义、控制文档可用状态、按作用域取用及复用模板 | [ontology](../src/kdb/retrieval/ontology/)；一行一套本体、读取不拼装，MySQL 整篇覆盖与 revision 乐观锁；当前未接入挖掘/查询执行规则；[实现说明](business_ontology_implementation.md) |
-| 入库与更新 | 准备数据、生成入库 ID、检查重复、插入、更新和按 ID 删除 | [ingestion](../src/kdb/retrieval/ingestion/)；[categories](../src/kdb/retrieval/categories/)负责类目处理；通过同一个 [SearchDataInterface](../src/kdb/retrieval/application/search_index_data_interface.py)调用 |
+| 入库与更新 | 准备数据、生成入库 ID、检查重复、插入、更新和按 ID 删除 | [ingestion](../src/kdb/retrieval/ingestion/)承接四级去重/冲突；快速、离线、文档名比较共用批量模型传输，业务关系与证据校验仍归各流程；[categories](../src/kdb/retrieval/categories/)负责类目处理；通过同一个 [SearchDataInterface](../src/kdb/retrieval/application/search_index_data_interface.py)调用 |
 | 多模态内容组装与展示 | 入库时将文本和附件地址拼成 content；查询时将内部地址占位符展开为带文件名的 URL | [presentation/multimodal.py](../src/kdb/retrieval/presentation/multimodal.py)；组装影响入库内容及后续内容向量生成，展示影响检索返回；关联调用见下方协作表 |
 | 知识纠错 | 结合检索和模型执行已有知识修改流程 | [modification](../src/kdb/retrieval/modification/)；具体入口是否写入以 [API](api.md)和函数契约为准，不能作为普通只读查重调用 |
 | 知识维护 | 按文件操作、审核、导出、修复和清理 | [file_operations.py](../src/kdb/retrieval/file_operations.py)、[maintenance](../src/kdb/retrieval/maintenance/)；保留各操作现有筛选、快照及软删/硬删语义 |
@@ -82,7 +82,7 @@
 
 | 能力 | 职责 | 主要实现与边界 |
 |---|---|---|
-| 任务管理 | 提交、排队、资源计数、SQL 状态、进程控制、估算与任务报表 | [tasks](../src/kdb/mining/tasks/)；负责调度，具体处理阶段属于各来源管道 |
+| 任务管理 | 提交、排队、资源计数、SQL 状态、进程控制、估算与任务报表 | [tasks](../src/kdb/mining/tasks/)；调度来源管道及[知识去重任务](../src/kdb/mining/tasks/deduplication.py)，去重处理经检索桥复用检索域 |
 | 文档挖掘 | 文档 QA、QA/段落以及 Excel 上传处理 | [document](../src/kdb/mining/document/)；控制器在 `pipelines`，阶段与执行在 `workflows` |
 | 网页挖掘 | 网页抓取、内容处理及 QA/段落生成 | [web](../src/kdb/mining/web/)；保留网页专属抓取及调度规则 |
 | 对话挖掘 | 对话读取、清洗、身份处理、抽取、质量处理、问题复盘及报表 | [chat](../src/kdb/mining/chat/)；对话专属数据和 Prompt 选择归本域 |
@@ -98,7 +98,7 @@
 |---|---|---|
 | 多语言识别 | 语言规则、模型加载、识别和标签转换 | [multilingual](../src/kdb/multilingual/)；运行模型由该域持有；挖掘翻译流程仍属于 `mining/common/translation` |
 | 对象读取与上传 | 对象下载、上传、传输及对象访问服务的配置和缓存 | [shared/storage](../src/kdb/shared/storage/)；对外 HTTP 入口在 [entrypoints/http/files](../src/kdb/entrypoints/http/files/) |
-| 外部连接与计算辅助 | 数据库访问、模型及其他服务客户端、向量与文本相似度辅助 | [shared/database](../src/kdb/shared/database/)、[clients](../src/kdb/shared/clients/)、[similarity](../src/kdb/shared/similarity/)；业务流程决定何时调用及如何处理结果 |
+| 外部连接与计算辅助 | 数据库访问、模型及其他服务客户端、向量与文本相似度辅助 | [shared/database](../src/kdb/shared/database/)、[clients](../src/kdb/shared/clients/)、[similarity](../src/kdb/shared/similarity/)；structured_batch负责预算、编号校验和有限重试（可配置整批重试），structured_llm负责显式渠道与思考参数、严格JSON及实际用量；业务流程决定关系含义与处理策略 |
 | 配置与基础处理 | 资源路径、通用类目树、文件和文本处理 | [shared/config](../src/kdb/shared/config/)、[categories](../src/kdb/shared/categories/)、[files](../src/kdb/shared/files/)、[text](../src/kdb/shared/text/)；不持有上层专项业务流程 |
 
 ### 工程入口与项目边界
@@ -116,6 +116,9 @@
 | 入库检查 → 查询与相似度辅助 | Python调用；快速查重及离线增量复用同index/同类型召回，直接LLM校验证据；CLI和默认关闭的leader工具共用处理策略 | [deduplication.py](../src/kdb/retrieval/ingestion/deduplication.py)、[knowledge.py](../src/kdb/shared/similarity/knowledge.py) |
 | 入库准备、查询 → 多模态组装与展示 | Python 调用；prepare 调用 `join_multimodal_contents`；单查询、多查询、分页调用 `render_multimodal_urls` | [prepare.py](../src/kdb/retrieval/ingestion/prepare.py)、[queries.py](../src/kdb/retrieval/search/queries.py)、[multi_query.py](../src/kdb/retrieval/search/multi_query.py)、[pagination.py](../src/kdb/retrieval/search/pagination.py) |
 | 任务管理 → 来源管道 | 子进程运行管道 CLI；不是对管道实现的直接 import | [processes.py](../src/kdb/mining/tasks/processes.py)、[管道 CLI](../src/kdb/entrypoints/cli/mining/) |
+| 任务管理 → 知识去重 → 检索桥 | 原任务队列以子进程启动去重任务CLI；控制器负责参数、选取快照、估算、分批、进度及产物，算法仍在retrieval/ingestion | [任务控制器](../src/kdb/mining/tasks/deduplication.py)、[任务CLI](../src/kdb/entrypoints/cli/knowledge_dedup_task.py)、[检索桥](../src/kdb/mining/bridges/retrieval.py) |
+| 任务管理 → 待审相似项整理 → 检索桥 | 无模型调用；先确定直接关系保留清单，再执行批量CAS软删；只处理duplicate/overlap/conflict，共用知识任务互斥 | [任务控制器](../src/kdb/mining/tasks/similarity_cleanup.py)、[关系规划](../src/kdb/retrieval/ingestion/similarity_cleanup.py)、[存储](../src/kdb/retrieval/ingestion/similarity_cleanup_store.py) |
+| 定时去重 → 任务管理 | 从rf_app_offline_task读取client级配置，依次提交/跟踪现有HTTP任务；同index及类型的提交互斥；结果仍由原任务表持有 | [定时入口](../src/kdb/entrypoints/scheduled/knowledge_dedup.py)、[配置与提交](../src/kdb/mining/tasks/submission/dedup_batch.py)、[提交保护](../src/kdb/mining/tasks/dedup_dispatch.py) |
 | 来源管道 → 检索入库 | 子进程运行 `kdb.entrypoints.cli.retrieval insert_data_to_search_index`；批量入口读取文件并保留质量/审核等适配规则，再调用门面入库 | [文档 QA 阶段](../src/kdb/mining/document/workflows/qa/stages.py)、[文档 QA/段落阶段](../src/kdb/mining/document/workflows/qa_segment/stages.py)、[网页阶段](../src/kdb/mining/web/workflows/qa_segment/stages.py)、[对话阶段](../src/kdb/mining/chat/workflows/qa/stages.py)、[Excel 阶段](../src/kdb/mining/document/workflows/excel/stages.py)、[index_upload.py](../src/kdb/entrypoints/cli/index_upload.py) |
 | 对话问题复盘 → 检索桥 → 检索 | Python 调用；查找已有知识用于覆盖情况分析；文档去重阶段也通过此桥访问检索；web未导入该桥 | [unanswered_review.py](../src/kdb/mining/chat/query_analysis/unanswered_review.py)、[bridges/retrieval.py](../src/kdb/mining/bridges/retrieval.py) |
 | 聊天抽取、通用质检 → 挖掘公共 LLM 能力 | Python 调用；共用 Prompt 加载、模型调用和输出清理，质检不反向调用聊天抽取器 | [chat/generation](../src/kdb/mining/chat/generation/)、[common/quality](../src/kdb/mining/common/quality/)、[common/llm](../src/kdb/mining/common/llm/) |
@@ -156,16 +159,24 @@
 
 ## 用需求定位代码：入库去重与冲突检测
 
-本能力归属知识检索的入库与更新职责；知识条目增长不新增本体条目。四级能力及实现映射见[框架图](Architecture_Overview_Diagram.md#去重与冲突能力展开)，参数、结果、策略和运行步骤见[去重说明](knowledge_dedup.md)。
+本能力归属知识检索的入库与更新职责；知识条目增长不新增本体条目。条目级比较和效果评估只依据知识标题/正文，来源信息不用于补全判定条件。四级能力及实现映射见[框架图](Architecture_Overview_Diagram.md#去重与冲突能力展开)，参数、结果、策略和运行步骤见[去重说明](knowledge_dedup.md)。
+
+条目关系判断区分一般相关性与实质重复：先识别具体业务事实，主题或措辞相同不能直接认定overlap；完整问答双向可替换才可判duplicate。单条/批量提示词共用该规则，引用校验与真实模型语义评估分别验证。
+
+写入可见性由conflict_store维护：结果标记写入不等周期刷新，conflict_jobs及leader显式比较在结束时统一确认可见；正文修订和软删除立即刷新。journal/CAS仍保护每次更新，刷新失败向任务或工具传播。
+
+候选资格与主题初筛由入库去重流程负责：ES候选要求已审核（包含不通过）或高质量；资格条件仅过滤，不为同时满足两个条件的候选加分，入库去重显式选择引擎的非打分过滤选项。[topic_vocabulary](../src/kdb/retrieval/ingestion/topic_vocabulary.py)读取[行业词表资源](../resources/knowledge_dedup/topic_vocabulary.json)，[conflict_check](../src/kdb/retrieval/ingestion/conflict_check.py)复用已有标签、归一别名并排除通用词。一级/二级行业只用于管理词表，知识可使用全行业词；不引入行业召回过滤、不绑定客户，也未接入业务本体管理的作用域选取。
+
+执行成本按层递增：本地主题初筛后才调用重排及批量LLM。conflict_store只裁剪候选响应中的向量字段，ES内部检索不变；conflict_jobs负责有界线程分析、独立用量累计、顺序应用及先前写入后的重算。任务控制器提供并发参数和任务进程资源统计；数据库写入、SQL进度不下放到分析线程。回归见[并发一致性测试](../tests/retrieval/test_concurrent_dedup.py)。
 
 | 能力 | 实现、协作和边界 |
 |---|---|
 | 快速查重 | [find_duplicates](../src/kdb/retrieval/ingestion/deduplication.py)调用同index/同类型召回与[相似度工具](../src/kdb/shared/similarity/knowledge.py)；可选直接LLM，不再使用Dify |
-| 离线增量 | [conflict_jobs](../src/kdb/retrieval/ingestion/conflict_jobs.py)组织召回、重排、主题筛选、证据判断、策略；[conflict_store](../src/kdb/retrieval/ingestion/conflict_store.py)负责ES及journal/CAS；[CLI](../src/kdb/entrypoints/cli/knowledge_dedup.py)提供可执行入口 |
+| 离线增量 | [conflict_jobs](../src/kdb/retrieval/ingestion/conflict_jobs.py)组织召回、重排、主题筛选、证据判断、策略；[conflict_store](../src/kdb/retrieval/ingestion/conflict_store.py)负责文本/向量分路召回与RRF融合、ES及journal/CAS；[knowledge_dedup任务](../src/kdb/mining/tasks/deduplication.py)经检索桥接入原队列，[独立CLI](../src/kdb/entrypoints/cli/knowledge_dedup.py)、文档和leader工具复用检索域能力 |
 | 文档级检查 | [document_dedup](../src/kdb/retrieval/ingestion/document_dedup.py)负责名称/Segment覆盖判断；[文档阶段](../src/kdb/mining/document/workflows/deduplication.py)经唯一[检索桥](../src/kdb/mining/bridges/retrieval.py)接入解析后检查和入库后替换 |
 | Agent harness | [dedup_tools](../src/kdb/retrieval/application/dedup_tools.py)提供六个工具，[MCP接线](../src/kdb/entrypoints/http/retrieval/dedup_routes.py)挂在原检索服务；[skill](../resources/skills/knowledge-dedup/SKILL.md)供sell_agents既有skill_agent使用，默认关闭、仅admin leader可用 |
 | 既有入库 | 原[insert_data](../src/kdb/retrieval/ingestion/writes.py)保持默认和协议；新离线策略独立接线，未把高成本检查强加给在线插入 |
-| 验证入口 | [核心策略](../tests/retrieval/test_conflict_jobs.py)、[文档](../tests/retrieval/test_document_dedup.py)、[权限](../tests/services/test_dedup_harness.py)、[CLI](../tests/retrieval/test_dedup_cli.py)及原入库/HTTP/架构回归；真实LLM测试与ES生产写入验收分开 |
+| 验证入口 | [核心策略](../tests/retrieval/test_conflict_jobs.py)、[候选条件](../tests/retrieval/test_conflict_store.py)、[主题词与行业边界](../tests/retrieval/test_topic_vocabulary.py)、[文档](../tests/retrieval/test_document_dedup.py)、[权限](../tests/services/test_dedup_harness.py)、[CLI](../tests/retrieval/test_dedup_cli.py)及原入库/HTTP/架构回归；真实LLM测试与ES生产写入验收分开 |
 
 ## 怎样保持这份说明精简
 

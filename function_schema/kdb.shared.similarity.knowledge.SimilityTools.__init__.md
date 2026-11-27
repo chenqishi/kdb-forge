@@ -19,3 +19,7 @@
 ## Source
 
 `src/kdb/shared/similarity/knowledge.py`
+
+## Candidate batching update
+
+llm全部配置传给直接模型，包括candidate_batch_size及batch_max_input_bytes/batch_max_tokens；构造时无请求。

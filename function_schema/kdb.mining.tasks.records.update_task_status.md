@@ -2,11 +2,11 @@
 
 ## Signature
 
-`update_task_status(task_id, run_status, task_stage=None, pid=None)`
+`update_task_status(task_id, run_status, task_stage=None, pid=None, task_result=None)`
 
 ## Inputs
 
-task_id、run_status；可选 task_stage、pid。
+task_id、run_status；可选 task_stage、pid、task_result（JSON字符串）；省略task_result保留原值。
 
 ## Outputs
 
@@ -14,7 +14,7 @@ task_id、run_status；可选 task_stage、pid。
 
 ## SQL
 
-按 task_id 更新 rufitai.dops_task_kggen_info：必写 run_status、update_time；可写 task_stage、related_pid。
+按 task_id 更新 rufitai.dops_task_kggen_info：必写 run_status、update_time；可写 task_stage、related_pid、task_result；状态与结果在同一UPDATE提交。字段来源：现有get_task_info SELECT及TaskStatusUpdater._update_task_status UPDATE；未取得完整DDL。
 
 ## Source
 

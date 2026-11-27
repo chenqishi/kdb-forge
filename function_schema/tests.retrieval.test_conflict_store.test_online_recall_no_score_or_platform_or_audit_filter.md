@@ -2,15 +2,15 @@
 
 ## Signature
 
-`test_online_recall_no_score_or_platform_or_audit_filter()`
+`test_online_recall_no_score_or_platform_or_audit_filter(kind)`
 
 ## Inputs
 
-参数以签名为准。
+参数化QA/Segment；外部检索与embedding使用明确内存夹具。
 
 ## Outputs
 
-离线行为验证/明确的测试夹具，不访问生产数据。
+验证两路查询各自只有文本或向量，共用一次embedding、同index/类型/未删除过滤、每路61条预算，不添加分数/platform/审核过滤且排除自身。不访问生产数据。
 
 ## SQL / ES
 

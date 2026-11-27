@@ -58,7 +58,7 @@ def insert_task_record(task_id, task_type, task_info):
         runtime_state.mysql_connector.close_connection(connection, cursor)
 
 
-def update_task_status(task_id, run_status, task_stage=None, pid=None):
+def update_task_status(task_id, run_status, task_stage=None, pid=None, task_result=None):
     """更新任务状态"""
     connection = runtime_state.mysql_connector.get_connection()
     if connection is None:
@@ -79,6 +79,10 @@ def update_task_status(task_id, run_status, task_stage=None, pid=None):
         if pid:
             update_fields.append("related_pid = %s")
             values.append(str(pid))
+
+        if task_result is not None:
+            update_fields.append("task_result = %s")
+            values.append(task_result)
 
         values.append(task_id)
 

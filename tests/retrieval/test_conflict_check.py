@@ -1,4 +1,26 @@
+import pytest
 from kdb.retrieval.ingestion.conflict_check import compare_candidates
+
+
+def test_local_filter_precedes_rerank_and_preserves_scores():
+    from unittest.mock import Mock
+    current = {'data_type': 'qa', 'title': 'Bol 配送时效', 'content': '三个工作日内送达'}
+    irrelevant = {'_id': 'unrelated', 'data_type': 'qa', 'title': 'Payoneer 条约'}
+    low = {'_id': 'low', 'data_type': 'qa', 'title': 'Bol 账户'}
+    high = {'_id': 'high', 'data_type': 'qa', 'title': 'Bol 配送', 'content': current['content']}
+    rerank = Mock(return_value=[.01, .8])
+    judge_many = Mock(return_value=[{'relation': 'duplicate', 'evidence': {
+        'current': current['content'], 'related': high['content']}}])
+    result = compare_candidates(current, [irrelevant, low, high], rerank, None,
+                                threshold=.1, min_shared_topics=1, judge_many=judge_many)
+    rerank.assert_called_once_with(current, [low, high])
+    judge_many.assert_called_once_with(current, [high])
+    assert result['candidate_count'] == 3 and result['filtered_count'] == 2
+    assert result['judged_count'] == 1
+    assert result['filter_details'][0]['relevance_score'] is None
+    assert result['filter_details'][1]['related_id'] == 'low'
+    assert result['filter_details'][1]['relevance_score'] == .01
+    assert result['similarity_info'][0]['relevance_score'] == .8
 
 
 def test_duplicate_evidence_checked_and_type_boundaries():
@@ -32,6 +54,43 @@ def test_different_is_not_persisted():
         lambda c, rows: [0.9], lambda c, r: {'relation': 'different'})
     assert result['judged_count'] == 1
     assert result['similarity_info'] == []
+
+
+@pytest.mark.parametrize('kind', ['qa', 'segment'])
+def test_judge_uses_only_knowledge_text(monkeypatch, kind):
+    import copy
+    import json
+    from unittest.mock import Mock
+    from kdb.retrieval.ingestion.conflict_models import ModelGateway
+    from kdb.shared.clients import structured_llm
+
+    response = Mock()
+    response.json.return_value = {'choices': [{'message': {'content': '{"relation":"different"}'}}],
+                                 'usage': {'total_tokens': 10}}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(structured_llm.requests, 'post', post)
+    models = ModelGateway({'llm': {'endpoint': 'https://example.invalid', 'api_key': 'test', 'model': 'test'}})
+    current = {'data_type': kind, 'title': '甲平台广告申请' if kind == 'qa' else None,
+               'content': '可以提交工单'}
+    candidate = {'data_type': kind, 'title': '乙平台广告申请' if kind == 'qa' else None,
+                 'content': '可以填写表单'}
+    models.judge(current, candidate)
+    initial_request = copy.deepcopy(post.call_args.kwargs['json'])
+    metadata = {'_id': 'some-id', 'insert_time': '2026-11-20 00:00:00', 'platform': 'same-platform',
+                'ext_info': {'from_chat_history': '来源中称两者是同一业务', 'from_file_name': '相同文件',
+                             'source_quote': '来源说可以合并'},
+                'similarity_info': [{'relation': 'duplicate'}]}
+    current.update(copy.deepcopy(metadata))
+    candidate.update(copy.deepcopy(metadata))
+    before = copy.deepcopy((current, candidate))
+    models.judge(current, candidate)
+    assert post.call_args.kwargs['json'] == initial_request
+    assert json.loads(initial_request['messages'][1]['content']) == {
+        'current': {'title': current['title'], 'content': current['content']},
+        'related': {'title': candidate['title'], 'content': candidate['content']},
+    }
+    assert (current, candidate) == before
+    assert models.usage['llm'] == {'calls': 2, 'total_tokens': 20}
 
 
 def test_increment_batch_uses_same_type_and_reports_truncation():

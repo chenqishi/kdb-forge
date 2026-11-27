@@ -5,21 +5,43 @@ import math
 import re
 from typing import Any, Callable
 
+from kdb.retrieval.ingestion.topic_vocabulary import load_vocabulary, normalize_term
+
 RELATIONS = frozenset({'duplicate', 'overlap', 'conflict', 'different', 'uncertain'})
 STOP_WORDS = frozenset('如何 什么 怎么 可以 是否 需要 进行 关于 问题 答案 一般 情况 用户 the and for with how what'.split())
 
 
 def topic_terms(record, aliases=None):
     import jieba
-    text = str(record.get('title') or '') + '\n' + str(record.get('content') or '')
-    keywords = record.get('keywords') or []
-    if isinstance(keywords, str):
-        keywords = re.split(r'[,，;；\s]+', keywords)
-    words = list(jieba.cut(text)) + [str(w) for w in keywords]
-    aliases = aliases or {}
-    return {aliases.get(w, w) for word in words
-            if len(w := word.strip().lower()) > 1 and w not in STOP_WORDS
-            and re.search(r'[a-z\u4e00-\u9fff]', w)}
+    vocabulary, pattern, generic = load_vocabulary()
+    aliases = {vocabulary.get(normalize_term(key), normalize_term(key)): normalize_term(value)
+               for key, value in (aliases or {}).items()}
+    text = normalize_term(str(record.get('title') or '') + '\n' + str(record.get('content') or ''))
+    # Normalize known phrases before tokenizing, e.g. Lowe's must stay one topic.
+    text = pattern.sub(lambda match: vocabulary[match.group()], text)
+    words = list(jieba.cut(text))
+    for values in (record.get('keywords'), record.get('tags'), record.get('topics'),
+                   (record.get('ext_info') or {}).get('topics')):
+        if isinstance(values, str):
+            normalized = pattern.sub(lambda match: vocabulary[match.group()], normalize_term(values))
+            values = re.split(r'[,，;；\s]+', normalized)
+        if isinstance(values, list):
+            for value in values:
+                if isinstance(value, str):
+                    normalized = normalize_term(value)
+                    words.append(normalized)
+                    words.extend(vocabulary[match.group()] for match in pattern.finditer(normalized))
+    terms = set()
+    for word in words:
+        word = normalize_term(word)
+        if word in STOP_WORDS or word in generic:
+            continue
+        canonical = vocabulary.get(word, word)
+        canonical = aliases.get(canonical, canonical)
+        if (len(canonical) > 1 and canonical not in STOP_WORDS and canonical not in generic
+                and re.search(r'[a-z\u4e00-\u9fff]', canonical)):
+            terms.add(canonical)
+    return terms
 
 
 def shared_topics(current, candidate, aliases=None):
@@ -28,8 +50,10 @@ def shared_topics(current, candidate, aliases=None):
 
 def compare_candidates(current: dict, candidates: list[dict], rerank: Callable,
                        judge: Callable, threshold: float | None = None,
-                       min_shared_topics: int = 0, aliases=None) -> dict[str, Any]:
+                       min_shared_topics: int = 0, aliases=None, *, judge_many=None) -> dict[str, Any]:
     """Compare recalled candidates without changing data; errors are explicit."""
+    if judge_many is None:
+        judge_many = getattr(getattr(judge, '__self__', None), 'judge_many', None)
     kind = current.get('data_type')
     if kind not in {'qa', 'segment'}:
         raise ValueError('data_type must be qa or segment')
@@ -44,25 +68,47 @@ def compare_candidates(current: dict, candidates: list[dict], rerank: Callable,
               'evaluated_ids': []}
     if not eligible:
         return result
+    current_topics = topic_terms(current, aliases) if min_shared_topics else set()
+    shortlisted = []
+    for item in eligible:
+        topics = sorted(current_topics & topic_terms(item, aliases)) if min_shared_topics else []
+        if len(topics) < min_shared_topics:
+            result['filtered_count'] += 1
+            result['filter_details'].append({'related_id': item.get('_id'), 'relevance_score': None,
+                                             'shared_topics': topics, 'reason': 'topic'})
+        else:
+            shortlisted.append((item, topics))
+    if not shortlisted:
+        return result
     try:
-        scores = list(rerank(current, eligible))
-        if len(scores) != len(eligible) or any(isinstance(s, bool) or not isinstance(s, (int, float)) or not math.isfinite(s) or not 0 <= s <= 1 for s in scores):
+        scores = list(rerank(current, [item for item, _ in shortlisted]))
+        if len(scores) != len(shortlisted) or any(isinstance(s, bool) or not isinstance(s, (int, float)) or not math.isfinite(s) or not 0 <= s <= 1 for s in scores):
             raise ValueError('invalid rerank scores')
     except Exception as exc:
         result['status'] = 'failed'
         result['errors'].append({'stage': 'rerank', 'error': str(exc)})
         return result
-    for item, score in zip(eligible, scores):
-        topics = shared_topics(current, item, aliases) if min_shared_topics else []
-        filtered = ('relevance' if threshold is not None and score < threshold else
-                    'topic' if len(topics) < min_shared_topics else None)
-        if filtered:
+    pending = []
+    for (item, topics), score in zip(shortlisted, scores):
+        if threshold is not None and score < threshold:
             result['filtered_count'] += 1
             result['filter_details'].append({'related_id': item.get('_id'), 'relevance_score': score,
-                                             'shared_topics': topics, 'reason': filtered})
+                                             'shared_topics': topics, 'reason': 'relevance'})
             continue
+        pending.append((item, score, topics))
+    verdicts = None
+    if judge_many and pending:
         try:
-            verdict = judge(current, item)
+            verdicts = list(judge_many(current, [item for item, _, _ in pending]))
+            if len(verdicts) != len(pending):
+                raise ValueError('batch judgment results incomplete')
+        except Exception as exc:
+            verdicts = [exc] * len(pending)
+    for position, (item, score, topics) in enumerate(pending):
+        try:
+            verdict = verdicts[position] if verdicts is not None else judge(current, item)
+            if isinstance(verdict, Exception):
+                raise verdict
             relation = verdict.get('relation')
             if relation not in RELATIONS:
                 raise ValueError('invalid relation')

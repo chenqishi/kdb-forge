@@ -19,3 +19,7 @@
 ## Source
 
 `src/kdb/shared/similarity/knowledge.py`
+
+## Candidate batching update
+
+保留原单项兼容接口；证据确认由_confirmed_duplicate复用。批量生产路径使用is_simility_knowledge_many。

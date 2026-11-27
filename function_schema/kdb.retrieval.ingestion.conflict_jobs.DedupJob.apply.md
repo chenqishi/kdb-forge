@@ -2,15 +2,15 @@
 
 ## Signature
 
-`DedupJob.apply(self, result, policy='record_only', *, dry_run=False, insert_new=False)`
+`DedupJob.apply(self, result, policy='record_only', *, dry_run=False, insert_new=False, current_only=False)`
 
 ## Inputs
 
-见源码签名。按策略修改：duplicate留新/留旧，conflict修订旧内容且重置待审；失败不标记完成；离线新数据未入库时仅生成待执行计划。
+按策略修改：duplicate留新/留旧，conflict修订旧内容且重置待审；失败不标记完成；离线新数据未入库时仅生成待执行计划。current_only默认为false，供任务默认keep_old使用时为true：仅当前知识比完整重复候选新才丢弃当前，不清理其他候选，冲突只记录；该范围模式只允许keep_old/record_only。
 
 ## Outputs
 
-按策略修改：duplicate留新/留旧，conflict修订旧内容且重置待审；失败不标记完成；离线新数据未入库时仅生成待执行计划。 错误不能算作无重复或完成。
+按策略修改：duplicate留新/留旧，conflict修订旧内容且重置待审；失败仅保存failed检查状态，不写入本次similarity_info以免阻断未处理任务重试，已有关系保持不变；离线新数据未入库时仅生成待执行计划。错误不能算作无重复或完成。
 
 ## SQL / ES
 

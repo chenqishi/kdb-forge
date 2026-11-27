@@ -19,3 +19,7 @@
 ## Source
 
 `src/kdb/shared/similarity/knowledge.py`
+
+## Candidate batching update
+
+原字符和向量决策由_rule_verdict复用；单项兼容接口保留原签名和0/1语义；在线候选集合经is_simility_knowledge_many调用。

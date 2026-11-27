@@ -23,3 +23,7 @@
 ## Source
 
 `src/kdb/retrieval/ingestion/document_dedup.py`
+
+## Candidate batching update
+
+文档名列表通过names_many分批；仅提供names的注入实现保持兼容。所有编号/结果必须齐全，任何失败上抛，不返回可执行的部分匹配；返回matches/usage及内容覆盖逻辑不变。

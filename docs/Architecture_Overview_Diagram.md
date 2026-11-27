@@ -57,25 +57,29 @@ flowchart TB
   ROOT --> DOC["③ 文档级检查<br/>解析后检查 / 整篇替换"]
   ROOT --> HARNESS["④ Agent 工具与 Skill<br/>交互 / 非交互模式"]
 
-  FAST --> F_RULE["少量候选、原相似度阈值<br/>归一化文本 / 向量<br/>可选直接 LLM 判断"]
-  BATCH --> B_RULE["Top60 召回 → gte 重排<br/>分数与主题筛选 → LLM 证据校验<br/>记录结果 / 保留新 / 保留旧"]
+  FAST --> F_RULE["少量候选、原相似度阈值<br/>归一化文本 / 向量<br/>剩余候选可选批量 LLM 判断"]
+  BATCH --> B_RULE["候选已审核或高质量（资格不计分）<br/>文本/向量各60 → RRF融合Top60<br/>本地主题初筛 → gte重排及分数过滤<br/>候选默认20个一批，仅比较标题/正文<br/>任务默认4条并发分析 → 顺序校验与写入"]
   DOC --> D_RULE["主体名称相同<br/>或抽样文本的 Segment 覆盖率 ≥70%<br/>记录 / 跳过新文档 / 替换旧文档"]
   HARNESS --> H_RULE["选取估算 / 召回 / 快速检查<br/>增量处理 / 候选精查 / 文档检查<br/>默认关闭，仅 admin leader 可用"]
 
   F_RULE --> F_IMPL["retrieval/ingestion/deduplication<br/>shared/similarity/knowledge"]
-  B_RULE --> B_IMPL["retrieval/ingestion/conflict_*<br/>knowledge_dedup CLI"]
+  B_RULE --> B_IMPL["retrieval/ingestion/conflict_*<br/>候选响应省略向量 / 有界线程窗口<br/>先前写入使预计算失效时重新分析<br/>tasks/deduplication → 检索bridge"]
+  B_IMPL --> VOCAB["topic_vocabulary + 行业词表资源<br/>一级/二级行业仅分类管理，全行业可用<br/>复用标签 / 归一别名 / 排除通用词"]
   D_RULE --> D_IMPL["retrieval/ingestion/document_dedup<br/>文档 workflows → 检索 bridge"]
   H_RULE --> H_IMPL["application/dedup_tools<br/>原检索服务可选 MCP<br/>sell_agents 既有 skill_agent"]
+  F_IMPL --> MODEL["shared/clients/structured_batch → structured_llm<br/>预算分批 / 严格JSON与编号校验<br/>可配置整批重试 / 渠道及思考参数 / 实际Token"]
+  B_IMPL --> MODEL
+  D_IMPL --> MODEL
 
   classDef goal fill:#17324d,color:#fff,stroke:#17324d
   classDef capability fill:#e8f0fe,color:#17324d,stroke:#9bb7df
   classDef implementation fill:#f3f4f6,color:#273444,stroke:#bac3cf
   class ROOT goal
   class FAST,BATCH,DOC,HARNESS capability
-  class F_IMPL,B_IMPL,D_IMPL,H_IMPL implementation
+  class F_IMPL,B_IMPL,D_IMPL,H_IMPL,MODEL,VOCAB implementation
 ```
 
-离线知识检查写入关系与检查状态，未入库数据写入离线产物；different 不保存为相似关系，overlap 与 uncertain 只记录。文档管道的替换在新知识入库并核验数量后删除旧快照。图中的 Agent 分支提供工具及 Skill，没有新增 Agent 实现。
+离线知识检查写入关系与检查状态，未入库数据写入离线产物；different 不保存为相似关系，overlap 与 uncertain 只记录。文档内容检查和Agent召回工具复用分路召回与RRF，仍遵守同index/同类型范围；快速在线查重保留原召回策略。文档管道的替换在新知识入库并核验数量后删除旧快照。图中的 Agent 分支提供工具及 Skill，没有新增 Agent 实现。
 
 ## 工程实现与依赖
 
@@ -88,17 +92,27 @@ flowchart TB
   RET --> ONTOLOGY[业务本体 ontology：文档校验 / 服务 / 仓储]
   ONTOLOGY --> MYSQL[shared/database/mysql：共享连接池]
   ENTRY --> TASK[知识挖掘：任务管理]
+  ENTRY --> SCHEDULE[定时去重：submission/dedup_batch]
+  SCHEDULE --> CONFIG[MySQL rf_app_offline_task：client配置]
+  SCHEDULE -->|依次提交和跟踪原HTTP任务| TASK
+  TASK --> ADMISSION[dedup_dispatch：同index及类型提交保护]
   ENTRY --> LANG[多语言 multilingual]
   ENTRY --> FILES[files HTTP：对象访问入口]
   FILES --> STORAGE[shared/storage：对象读取与上传]
   TASK --> DOC[文档挖掘 document]
   TASK --> WEB[网页挖掘 web]
   TASK --> CHAT[对话挖掘 chat]
+  TASK --> DTASK[知识去重任务 tasks/deduplication]
+  TASK --> CLEANUP[待审核相似项整理 tasks/similarity_cleanup]
+  CLEANUP --> BRIDGE
+  RET --> CLEANRULE[ingestion/similarity_cleanup：直接关系保留计划]
+  CLEANRULE --> CLEANSTORE[similarity_cleanup_store：批量复核 / CAS软删 / journal]
   DOC --> COMMON[挖掘公共模块 common]
   WEB --> COMMON
   CHAT --> COMMON
   CHAT --> BRIDGE[检索衔接 mining/bridges/retrieval]
   DOC --> BRIDGE
+  DTASK --> BRIDGE
   ENTRY --> DEDUP[去重 CLI / 可选 leader MCP]
   DEDUP --> RET
   BRIDGE --> RET
@@ -113,7 +127,7 @@ flowchart TB
 
 任务管理通过子进程启动管道 CLI，图中任务到管道的箭头包括运行时调用，不全是 Python import。`scripts/testing/architecture.py` 校验实际静态 import 方向和环；动态命令的入口另有离线断言。
 
-当前检索桥由对话域的未回复问题复盘和文档去重阶段调用：前者改写问题、检索知识并分析覆盖情况，后者检查重复文档并在新知识入库后处理旧文档。web 当前没有导入该桥。去重 CLI 与可选 MCP 直接进入检索域，复用原检索门面；files HTTP 属于工程入口，shared/storage 属于公共能力。
+当前检索桥由对话复盘、文档去重阶段及知识去重任务调用。知识去重任务通过原队列启动，控制器负责范围快照、分批、Token及SQL进度，比较与处理仍复用检索域；web当前没有导入该桥。独立去重CLI与可选MCP直接进入检索域；files HTTP属于工程入口，shared/storage属于公共能力。
 
 | 目录 | 职责与边界 |
 |---|---|
@@ -124,10 +138,10 @@ flowchart TB
 | `retrieval/presentation/` | 入库 content 的多模态组装与检索返回 URL 展示；死链维护保留另一份有空值差异的重建实现，修改时联动检查 |
 | `retrieval/engines/` | 项目声明支持 ES8.17、索引路由、协议与初始化；工厂仍保留 ES7/OpenSearch provider 选择分支，保留代码不代表旧后端已验收 |
 | `retrieval/maintenance/` | 审核、导出、迁移、修复与清理 |
-| `mining/tasks/` | 唯一队列状态、资源计数、SQL 记录、子进程、提交、估算与任务报表 |
+| `mining/tasks/` | 唯一队列状态、资源计数、SQL记录、子进程、提交、估算与任务报表；knowledge_dedup控制器组织范围快照/分批/进度，经检索桥复用去重算法 |
 | `mining/document/`、`web/`、`chat/` | 各来源专属管道、阶段、数据读取与处理 |
 | `mining/common/` | 共用 llm、quality、deduplication、schema、parsing、segmentation、generation 等 |
-| `mining/bridges/retrieval.py` | 挖掘在 Python 内导入检索的唯一模块；文档去重和对话复盘经该桥访问检索；公共质检不依赖该桥或聊天抽取器 |
+| `mining/bridges/retrieval.py` | 挖掘在Python内导入检索的唯一模块；知识去重任务、文档去重和对话复盘经此访问检索；公共质检不依赖该桥或聊天抽取器 |
 | `multilingual/` | 模型加载、规则优先识别、标签转换与唯一模型状态 |
 | `shared/` | 通用存储、SQL、客户端、相似度、类目树、配置和文本文件处理，不导入业务域 |
 | `entrypoints/http/` | 四服务：retrieval、tasks、files、multilingual，保留原协议 |

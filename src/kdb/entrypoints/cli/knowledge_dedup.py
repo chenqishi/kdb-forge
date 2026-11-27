@@ -46,6 +46,7 @@ def main(argv=None):
     parser.add_argument('--task-id')
     parser.add_argument('--include-checked', action='store_true')
     parser.add_argument('--max-records', type=int, default=500)
+    parser.add_argument('--record-concurrency', type=int, choices=range(1, 5), default=1)
     parser.add_argument('--policy', default='record_only')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--insert-new', action='store_true', help='insert retained offline records before applying replacements')
@@ -96,7 +97,7 @@ def main(argv=None):
             rows = list(islice(records, args.max_records + 1))
         finally:
             records.close()
-        estimates = [estimate_tokens(r, job.limit) for r in rows[:args.max_records]]
+        estimates = [estimate_tokens(r, job.limit, getattr(getattr(job, 'models', None), 'config', {}).get('llm')) for r in rows[:args.max_records]]
         report = {'estimated': True, 'records': len(estimates), 'selection_truncated': len(rows) > args.max_records,
                   'input_tokens': sum(e['input_tokens'] for e in estimates),
                   'output_tokens': sum(e['output_tokens'] for e in estimates)}
@@ -107,7 +108,8 @@ def main(argv=None):
                 handle.write(json.dumps(result, ensure_ascii=False) + '\n')
                 handle.flush()
             report = job.run(records, policy=args.policy, dry_run=args.dry_run,
-                             insert_new=args.insert_new, max_records=args.max_records, sink=emit)
+                             insert_new=args.insert_new, max_records=args.max_records, sink=emit,
+                             record_concurrency=args.record_concurrency)
         offline = report.pop('offline_records')
         if args.input:
             with Path(str(output) + '.knowledge.jsonl').open('w', encoding='utf-8') as handle:

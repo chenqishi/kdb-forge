@@ -24,3 +24,6 @@ max_total_concurrency = 10  # 总并发数限制
 current_resource_usage = 0  # 当前资源使用量
 
 resource_lock = threading.Lock()  # 资源使用量锁
+
+# The task service owns one queue/process; serialize dedup admission through SQL insert + enqueue.
+dedup_submission_lock = threading.Lock()

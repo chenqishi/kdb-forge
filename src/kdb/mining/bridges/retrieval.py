@@ -16,6 +16,26 @@ def build_dedup_job(index, **kwargs):
     return build_job(index, **kwargs)
 
 
+def build_similarity_cleanup_store(index, search_config_path):
+    from kdb.retrieval.ingestion.similarity_cleanup_store import build_store
+    return build_store(index, search_config_path)
+
+
+def plan_similarity_cleanup(store, **kwargs):
+    from kdb.retrieval.ingestion.similarity_cleanup import plan_cleanup
+    return plan_cleanup(store, **kwargs)
+
+
+def apply_similarity_cleanup(store, plan, **kwargs):
+    from kdb.retrieval.ingestion.similarity_cleanup import apply_cleanup
+    return apply_cleanup(store, plan, **kwargs)
+
+
+def estimate_dedup_tokens(record, candidate_count=60, llm_config=None):
+    from kdb.retrieval.ingestion.conflict_jobs import estimate_tokens
+    return estimate_tokens(record, candidate_count, llm_config)
+
+
 def check_document_duplicate(job, name, parsed, **kwargs):
     from kdb.retrieval.ingestion.document_dedup import check_document, parsed_text
     text = parsed if isinstance(parsed, str) else parsed_text(parsed)

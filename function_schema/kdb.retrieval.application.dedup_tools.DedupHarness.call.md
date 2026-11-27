@@ -23,3 +23,9 @@
 ## Source
 
 `src/kdb/retrieval/application/dedup_tools.py`
+
+## Candidate batching update
+
+compare直接接judge_many，run/fast/document经既有流程复用批量；工具输入/输出与权限规则不变，estimate使用有效模型预算。
+
+compare实际写入后、返回前调用store.refresh_pending保证结果可搜索；run由DedupJob.run统一刷新。dry_run不刷新。刷新失败传播为工具失败，不返回成功。

@@ -7,10 +7,15 @@
     "timeout": 60
   },
   "llm": {
-    "endpoint": "https://api.deepseek.com/v1/chat/completions",
+    "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
     "api_key_env": "KNOWLEDGE_DEDUP_LLM_API_KEY",
-    "model": "deepseek-chat",
+    "model": "deepseek-v4.1-flash",
+    "enable_thinking": false,
     "max_tokens": 1500,
+    "candidate_batch_size": 60,
+    "batch_max_input_bytes": 1000000,
+    "batch_max_tokens": 131072,
+    "retry_whole_batch": true,
     "timeout": 90,
     "json_mode": true
   },

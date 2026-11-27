@@ -23,3 +23,9 @@ knowledge/document子命令；显式index及输出路径，默认record_only，�
 ## Source
 
 `src/kdb/entrypoints/cli/knowledge_dedup.py`
+
+## Candidate batching update
+
+知识及文档模式经共享job/model批量判断；估算透传有效模型预算。CLI参数、JSONL/summary/离线knowledge/ready格式及退出码保持不变。
+
+知识模式新增--record-concurrency 1..4，默认1，传给job.run；包含离线输入时核心仍串行。候选预筛项relevance_score可为null，表示未调用重排；similarity_info中关系分数仍为float。

@@ -12,7 +12,7 @@ Existing arguments, existing task_info/task_id/task_type shapes and script_base_
 ## Outputs
 
 
-Preserve existing task-type mapping, task JSON, task-id, --script-dir, cwd, logging, PID/error handling and Popen timing. Execute sys.executable -m the corresponding kdb.entrypoints.cli.mining module. Source check uses project/src canonical pipeline file; child env is subprocess_env() retaining inherited variables and adding only project/src.
+Preserve existing task-type mapping, task JSON, task-id, --script-dir, cwd, logging, PID/error handling and Popen timing. Add knowledge_dedup -> kdb.entrypoints.cli.knowledge_dedup_task using the same task queue, log directory, interpreter and child environment. Existing mining types keep their module commands; child env is subprocess_env() retaining inherited variables and adding only project/src.
 
 ## SQL
 
@@ -22,3 +22,7 @@ No SQL changes. Existing task state queries and updates remain verbatim. No subp
 ## Source
 
 `src/kdb/mining/tasks/processes.py`。SQL 字段依据保留在上面的 SQL 契约中；没有真实 DDL 的部分不宣称完整表结构已核验。
+
+## 审核相似项处理扩展
+
+knowledge_similarity_cleanup以原队列、日志、环境启动kdb.entrypoints.cli.knowledge_similarity_cleanup_task；其他任务分支保持原语义。
