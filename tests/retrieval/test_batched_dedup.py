@@ -39,10 +39,14 @@ def batch_http(monkeypatch):
 
 @pytest.mark.parametrize('batch_size,output_budget,expected_sizes', [
     (20, 6000, [20, 20, 20]), (60, 16384, [60]), (60, 6000, [22, 22, 16]),
+    (60, 131072, [60]),
 ])
-def test_sixty_candidates_use_three_requests_and_ignore_metadata(batch_http, batch_size, output_budget, expected_sizes):
+@pytest.mark.parametrize('thinking', [None, False, True])
+def test_sixty_candidates_use_three_requests_and_ignore_metadata(batch_http, batch_size, output_budget, expected_sizes, thinking):
     model, calls, handler = batch_http
     model.config['llm'].update(candidate_batch_size=batch_size, batch_max_tokens=output_budget)
+    if thinking is not None:
+        model.config['llm']['enable_thinking'] = thinking
     current = {'title': '材料', 'content': '营业执照', '_id': 'new', 'ext_info': {'secret': '来源对话'}}
     candidates = [dict(current, _id=str(i)) for i in range(60)]
     before = copy.deepcopy((current, candidates))
@@ -56,6 +60,10 @@ def test_sixty_candidates_use_three_requests_and_ignore_metadata(batch_http, bat
         assert all(set(item) == {'title', 'content', 'candidate_id'} for item in payload['candidates'])
         assert request['max_tokens'] == output_budget
         assert request['response_format'] == {'type': 'json_object'}
+        if thinking is None:
+            assert 'enable_thinking' not in request
+        else:
+            assert request['enable_thinking'] is thinking
     assert (current, candidates) == before
 
 
@@ -74,23 +82,28 @@ def test_json_fence_is_accepted():
 
 
 @pytest.mark.parametrize('bad', ['{} {}', '{"results":[', ('{"results":[]}', 'length'), ' '])
-def test_malformed_batch_splits_once_and_counts_all_usage(batch_http, bad):
+@pytest.mark.parametrize('retry_whole_batch', [False, True])
+def test_malformed_batch_splits_once_and_counts_all_usage(batch_http, bad, retry_whole_batch):
     model, calls, handler = batch_http
+    model.config['llm']['retry_whole_batch'] = retry_whole_batch
     valid = handler.side_effect
     handler.side_effect = lambda p, n: bad if n == 1 else valid(p, n)
     result = model.judge_many({'content': 'a'}, [{'content': str(i)} for i in range(20)])
     assert result == [{'relation': 'different'}] * 20
-    assert [len(p['candidates']) for p, _ in calls] == [20, 10, 10]
-    assert model.usage['llm']['calls'] == 3
-    assert model.usage['llm']['retries'] == 2
+    expected_sizes = [20, 20] if retry_whole_batch else [20, 10, 10]
+    assert [len(p['candidates']) for p, _ in calls] == expected_sizes
+    assert model.usage['llm']['calls'] == len(expected_sizes)
+    assert model.usage['llm']['retries'] == len(expected_sizes) - 1
     assert model.usage['llm']['failed_batches'] == 1
-    assert model.usage['llm']['total_tokens'] == 120
+    assert model.usage['llm']['total_tokens'] == 40 * len(expected_sizes)
 
 
 @pytest.mark.parametrize('invalid', [None, {'relation': 'duplicate', 'reason': 'same', 'evidence': []},
                                    {'relation': 'typo'}, {'relation': 'different', 'reason': 4}])
-def test_missing_or_invalid_items_retry_only_failed_ids(batch_http, invalid):
+@pytest.mark.parametrize('retry_whole_batch', [False, True])
+def test_missing_or_invalid_items_retry_only_failed_ids(batch_http, invalid, retry_whole_batch):
     model, calls, handler = batch_http
+    model.config['llm']['retry_whole_batch'] = retry_whole_batch
     valid = handler.side_effect
 
     def respond(payload, number):
@@ -104,7 +117,8 @@ def test_missing_or_invalid_items_retry_only_failed_ids(batch_http, invalid):
     handler.side_effect = respond
     assert model.judge_many({}, [{}] * 4) == [{'relation': 'different'}] * 4
     assert [[row['candidate_id'] for row in p['candidates']] for p, _ in calls] == [
-        ['c0', 'c1', 'c2', 'c3'], ['c1']]
+        ['c0', 'c1', 'c2', 'c3'], ['c0', 'c1', 'c2', 'c3'] if retry_whole_batch else ['c1']]
+    assert 'c1:' in calls[1][0]['validation_errors']
 
 
 @pytest.mark.parametrize('identifier', ['c0', 'unknown', 1])
@@ -330,7 +344,8 @@ def test_empty_valid_evidence_is_uncertain_not_duplicate(batch_http, evidence):
 
 
 @pytest.mark.parametrize('settings', [{'candidate_batch_size': 0}, {'candidate_batch_size': True},
-    {'candidate_batch_size': 61}, {'batch_max_tokens': 128}, {'batch_max_input_bytes': '48000'}])
+    {'candidate_batch_size': 61}, {'batch_max_tokens': 128}, {'batch_max_tokens': 131073},
+    {'batch_max_input_bytes': '48000'}])
 def test_invalid_batch_configuration_fails_before_requests(batch_http, settings):
     model, calls, handler = batch_http
     model.config['llm'].update(settings)

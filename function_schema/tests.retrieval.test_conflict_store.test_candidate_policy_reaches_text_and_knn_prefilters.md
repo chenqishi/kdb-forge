@@ -6,7 +6,7 @@
 
 ## Inputs / Outputs
 
-QA/Segment参数化；调用真实ES8查询构造器、注入空响应客户端。验证审核0/1/2或high的OR条件同时进入文本must和KNN filter，取TopN前生效，不误写成AND或只认可审核通过。两路source_excludes进入请求，但query DSL不受返回字段投影影响。
+QA/Segment参数化；调用真实ES8查询构造器、注入空响应客户端。验证审核0/1/2或high的OR条件同时进入外层bool.filter和KNN filter，取TopN前生效，不误写成AND或只认可审核通过；外层不得留下参与打分的must资格条件。两路source_excludes进入请求。未传score_filters的既有查询仍使用must，检验默认行为兼容。
 
 ## SQL / ES
 

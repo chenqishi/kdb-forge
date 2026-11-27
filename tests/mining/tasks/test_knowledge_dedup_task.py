@@ -172,9 +172,11 @@ def test_failed_status_persistence_prevents_processing(task_environment, tmp_pat
 
 
 def test_http_submission_and_estimation(monkeypatch):
+    from contextlib import nullcontext
     from kdb.entrypoints.http.tasks import routes
     app = Flask(__name__)
     routes.register_routes(app)
+    monkeypatch.setattr(routes, 'dedup_submission_guard', lambda *args, **kwargs: nullcontext(None))
     monkeypatch.setattr(routes, 'generate_task_id', Mock(return_value='task-1'))
     monkeypatch.setattr(routes, 'get_task_info', Mock(return_value=None))
     insert, enqueue = Mock(return_value=True), Mock()

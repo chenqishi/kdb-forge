@@ -53,8 +53,10 @@ def test_online_recall_reviewed_or_high_quality(kind):
     attributes = [{'data_type': kind, 'del_flag': 0, 'audit_result': [0, 1, 2]},
                   {'data_type': kind, 'del_flag': 0, 'quality_level': 'high'}]
     excludes = ['title_embedding', 'content_embedding', 'indexes.embedding', 'image_indexes.embedding']
-    assert calls[0][0] == {'query': 'title\ntext', 'attribute': attributes, 'source_excludes': excludes}
-    assert calls[1][0] == {'vector': {'value': [1.0]}, 'attribute': attributes, 'source_excludes': excludes}
+    assert calls[0][0] == {'query': 'title\ntext', 'attribute': attributes,
+                           'source_excludes': excludes, 'score_filters': False}
+    assert calls[1][0] == {'vector': {'value': [1.0]}, 'attribute': attributes,
+                           'source_excludes': excludes, 'score_filters': False}
     assert all(options == {'size': 61, 'index_names': 'kb'} for _, options in calls)
 
 
@@ -144,7 +146,12 @@ def test_candidate_policy_reaches_text_and_knn_prefilters(routed_clients, kind):
                            {'term': {'quality_level': 'high'}}]}},
     ]}}]}}
     assert len(calls) == 2
-    assert all(call['query']['bool']['must'] == [expected] for call in calls)
+    assert all(call['query']['bool']['filter'] == [expected] for call in calls)
+    assert all('must' not in call['query']['bool'] for call in calls)
+    legacy = engine._build_search_query({'query': '测试', 'attribute': [
+        {'data_type': kind, 'del_flag': 0, 'audit_result': [0, 1, 2]},
+        {'data_type': kind, 'del_flag': 0, 'quality_level': 'high'}]})
+    assert legacy['bool']['must'] == [expected] and 'filter' not in legacy['bool']
     assert all(call['source_excludes'] == ['title_embedding', 'content_embedding',
                                            'indexes.embedding', 'image_indexes.embedding'] for call in calls)
     knn = calls[1]['query']['bool']['should'][0]['nested']['query']['knn']
