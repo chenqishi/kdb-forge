@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import requests
 
 from kdb.retrieval.application import runtime
-from kdb.retrieval.ingestion.similarity_cleanup import reject_marked
+from kdb.retrieval.ingestion.similarity_cleanup import soft_delete_marked
 from kdb.retrieval.ingestion.similarity_cleanup_store import CleanupStore
 from kdb.shared.config.knowledge_cleanup import CleanupScope, QualityLevel
 
@@ -35,7 +35,8 @@ class MarkedReview(BaseModel):
     status: Literal['complete', 'partial', 'failed']
     scanned_count: int
     matched_count: int
-    rejected: int
+    deleted: int
+    rejected: int = Field(deprecated=True, description='兼容字段。软删除保留原审核状态，该计数固定为 0。')
     skipped: int
     failed: int
     unconfirmed: int
@@ -80,10 +81,10 @@ def knowledge_similarity_cleanup(body: ReviewCleanupRequest):
         logging.getLogger(__name__).exception('Could not open review index %s', body.index)
         return JSONResponse({'code': 503, 'msg': '无法访问待审核知识',
                              'data': {**context, 'status': 'failed'}}, status_code=503)
-    result = reject_marked(store, data_type=body.data_type, quality_level=body.quality_level,
-                           relations=body.relations, batch_size=body.batch_size, dry_run=body.dry_run)
-    data = {**context, **result}
+    result = soft_delete_marked(store, data_type=body.data_type, quality_level=body.quality_level,
+                                relations=body.relations, batch_size=body.batch_size, dry_run=body.dry_run)
+    data = {**context, **result, 'rejected': 0}
     if result['status'] == 'failed':
-        return JSONResponse({'code': 500, 'msg': '未能完成批量审核，请核对已确认的数量', 'data': data}, status_code=500)
-    message = '预览完成' if body.dry_run else '批量审核已处理'
+        return JSONResponse({'code': 500, 'msg': '未能完成批量软删除，请核对已确认的数量', 'data': data}, status_code=500)
+    message = '预览完成' if body.dry_run else '批量软删除已处理'
     return {'code': 0, 'msg': message, 'data': data}

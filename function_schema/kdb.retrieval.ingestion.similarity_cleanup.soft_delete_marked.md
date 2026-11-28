@@ -1,4 +1,4 @@
-# kdb.retrieval.ingestion.similarity_cleanup.reject_marked
+# kdb.retrieval.ingestion.similarity_cleanup.soft_delete_marked
 
 ## Inputs
 
@@ -6,7 +6,7 @@
 
 ## Outputs
 
-只按当前记录自己保存的有效关系选择待审项，按页校验版本并驳回；返回扫描、命中、驳回、跳过、失败与未确认数。
+按当前记录保存的有效关系选取待审项，使用扫描时的 ES 版本批量软删除。返回扫描、命中、已软删除、跳过、失败与未确认数。预览只统计命中。
 
 ## SQL / ES
 

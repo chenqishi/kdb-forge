@@ -14,4 +14,4 @@
 - 四级知识去重的CLI、原队列knowledge_dedup任务（client必填、默认待审high ChatQA、无相似结果）、候选批量/格式校验/有限重试、文档参数、admin/leader MCP及验证见 [去重说明](docs/knowledge_dedup.md)；每次调整职责或依赖同步代码本体及架构图。
 - client级定时去重从MySQL `rf_app_offline_task`读取`knowledge_dedup/enable=1`，默认只记录、客户依次执行；配置与恢复步骤见[定时去重](docs/knowledge_dedup.md#mysql-定时去重)。
 
-- 审核页在检索端调用 `/knowledge_similarity_cleanup`。`keep_preferred` 启动离线保留任务，`reject_marked` 同步驳回自身有标记的待审知识。[两种策略和接口](docs/knowledge_dedup.md#待审核相似知识整理)
+- 审核页在检索端调用 `/knowledge_similarity_cleanup`。`keep_preferred` 启动离线保留任务，`reject_marked` 同步软删除自身有标记的待审知识。[两种策略和接口](docs/knowledge_dedup.md#待审核相似知识整理)

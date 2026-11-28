@@ -1,4 +1,4 @@
-"""ES8 reads, versioned review updates and conditional soft deletion."""
+"""ES8 reads and conditional soft deletion of pending knowledge."""
 from datetime import datetime, timezone
 import json
 import os
@@ -36,23 +36,23 @@ class CleanupStore:
         finally:
             rows.close()
 
-    def reject_batch(self, rows):
+    def soft_delete_marked_batch(self, rows):
         operations = []
         for row in rows:
             operations.extend([{'update': {'_index': self.index, '_id': row['_id'],
                                'if_seq_no': row['_seq_no'], 'if_primary_term': row['_primary_term']}},
-                               {'doc': {'audit_result': 0}}])
+                               {'doc': {'del_flag': 1, 'del_reason': 'similarity_cleanup:reject_marked'}}])
         bulk = self.client.options(max_retries=0).bulk(operations=operations, refresh=False)
         items = bulk['items']
         if len(items) != len(rows):
-            raise RuntimeError('incomplete audit bulk response')
-        counts = dict(rejected=0, skipped=0, failed=0)
+            raise RuntimeError('incomplete soft-delete bulk response')
+        counts = dict(deleted=0, skipped=0, failed=0)
         for item, row in zip(items, rows):
             update = item['update']
             if update['_id'] != row['_id'] or update['_index'] != self.index:
-                raise RuntimeError('audit bulk response does not match requested knowledge')
+                raise RuntimeError('soft-delete bulk response does not match requested knowledge')
             if update['status'] == 200 and update.get('result') == 'updated':
-                counts['rejected'] += 1
+                counts['deleted'] += 1
             elif update['status'] in (404, 409) or update.get('result') == 'noop':
                 counts['skipped'] += 1
             else:

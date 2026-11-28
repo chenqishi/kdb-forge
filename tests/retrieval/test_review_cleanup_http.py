@@ -68,7 +68,8 @@ def test_keep_preferred_submits_then_worker_keeps_one(client, monkeypatch, tmp_p
     result = cleanup_task.run_task(tmp_path, saved['task_id'], saved['task_info'])
     assert result['status'] == 'complete' and result['deleted'] == 1
     assert result['results'][0]['id'] == 'a' and result['results'][0]['retained_id'] == 'b'
-    assert store.rows['b']['audit_result'] == -1
+    assert store.rows['a']['del_flag'] == 1 and store.rows['b']['del_flag'] == 0
+    assert store.rows['a']['audit_result'] == store.rows['b']['audit_result'] == -1
 
 
 def test_reject_marked_uses_own_relations_with_quality_preview_and_replay(client, monkeypatch):
@@ -79,36 +80,38 @@ def test_reject_marked_uses_own_relations_with_quality_preview_and_replay(client
             row('uncertain', similarity_info=[edge('a', 'uncertain')]),
             row('different', similarity_info=[edge('a', 'different')]),
             row('approved', audit_result=1, similarity_info=[edge('a')]),
+            row('already_rejected', audit_result=0, similarity_info=[edge('a')]),
             row('auto', audit_result=2, similarity_info=[edge('a')]),
             row('deleted', del_flag=1, similarity_info=[edge('a')]),
             row('cross', similarity_info=[edge('a', kind='segment')]),
             row('otherkind', data_type='segment', similarity_info=[edge('peer', kind='segment')])]
     store = bind_store(monkeypatch, rows)
-    post = Mock(side_effect=AssertionError('direct rejection must never submit a task'))
+    post = Mock(side_effect=AssertionError('direct soft deletion must never submit a task'))
     monkeypatch.setattr(review.requests, 'post', post)
     body = {'client': 'test', 'cleanup_policy': 'reject_marked', 'batch_size': 2}
     preview = client.post(PATH, json={**body, 'dry_run': True, 'quality_level': 'high'}).json()['data']
-    assert preview['matched_count'] == 2 and preview['rejected'] == 0
+    assert preview['matched_count'] == 2 and preview['deleted'] == preview['rejected'] == 0
     conflict = client.post(PATH, json={**body, 'dry_run': True, 'relations': ['conflict']}).json()['data']
-    assert conflict['matched_count'] == 1 and conflict['rejected'] == 0
+    assert conflict['matched_count'] == 1 and conflict['deleted'] == conflict['rejected'] == 0
     store.client.bulk.assert_not_called()
     store.client.indices.refresh.assert_not_called()
     response = client.post(PATH, json=body)
     assert response.status_code == 200
     info = response.json()['data']
     assert info['cleanup_policy'] == 'reject_marked' and 'task_id' not in info
-    assert info['matched_count'] == info['rejected'] == 3 and info['status'] == 'complete'
+    assert info['matched_count'] == info['deleted'] == 3
+    assert info['rejected'] == 0 and info['status'] == 'complete'
     assert store.client.bulk.call_count == 2
     store.client.indices.refresh.assert_called_once_with(index='test')
     for original in rows:
         expected = dict(original)
         if original['_id'] in {'b', 'c', 'd'}:
-            expected.update(audit_result=0, _seq_no=original['_seq_no']+1)
+            expected.update(del_flag=1, del_reason='similarity_cleanup:reject_marked', _seq_no=original['_seq_no']+1)
         assert store.rows[original['_id']] == expected
     again = client.post(PATH, json=body).json()['data']
-    assert again['rejected'] == again['matched_count'] == 0
+    assert again['deleted'] == again['rejected'] == again['matched_count'] == 0
     segment = client.post(PATH, json={**body, 'data_type': 'segment'}).json()['data']
-    assert segment['rejected'] == 1
+    assert segment['deleted'] == 1 and segment['rejected'] == 0
     post.assert_not_called()
     store.client.mget.assert_not_called()
     store.engine.close.assert_not_called()
@@ -129,9 +132,11 @@ def test_reject_marked_concurrent_audit_and_lost_ack(client, monkeypatch):
     result = client.post(PATH, json=body)
     assert result.status_code == 500
     summary = result.json()['data']
-    assert (summary['status'], summary['matched_count'], summary['rejected'],
+    assert (summary['status'], summary['matched_count'], summary['deleted'],
             summary['skipped'], summary['unconfirmed']) == ('failed', 2, 0, 1, 1)
-    assert store.rows['a']['audit_result'] == 1 and store.rows['b']['audit_result'] == 0
+    assert summary['rejected'] == 0
+    assert store.rows['a']['audit_result'] == 1 and store.rows['a']['del_flag'] == 0
+    assert store.rows['b']['audit_result'] == -1 and store.rows['b']['del_flag'] == 1
     assert client.post(PATH, json=body).json()['data']['matched_count'] == 0
     assert store.client.bulk.call_count == 2
 
@@ -150,9 +155,11 @@ def test_partial_bulk_reports_confirmed_reviews(client, monkeypatch, code, http_
     response = client.post(PATH, json={'client': 'test', 'cleanup_policy': 'reject_marked'})
     assert response.status_code == http_status
     data = response.json()['data']
-    assert (data['status'], data['matched_count'], data['rejected'], data['skipped'],
+    assert (data['status'], data['matched_count'], data['deleted'], data['skipped'],
             data['failed'], data['unconfirmed']) == (status, 2, 1, skipped, failed, 0)
-    assert store.rows['a']['audit_result'] == 0 and store.rows['b']['audit_result'] == -1
+    assert data['rejected'] == 0
+    assert store.rows['a']['del_flag'] == 1 and store.rows['b']['del_flag'] == 0
+    assert store.rows['a']['audit_result'] == store.rows['b']['audit_result'] == -1
 
 
 @pytest.mark.parametrize('status,reply,expected', [

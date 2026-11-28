@@ -4433,16 +4433,16 @@
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.plan_cleanup.md"
         },
         {
-          "symbol": "reject_marked",
-          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.reject_marked.md"
-        },
-        {
           "symbol": "relations_for",
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.relations_for.md"
         },
         {
           "symbol": "retention_rank",
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.retention_rank.md"
+        },
+        {
+          "symbol": "soft_delete_marked",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup.soft_delete_marked.md"
         }
       ]
     },
@@ -4470,12 +4470,12 @@
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.refresh.md"
         },
         {
-          "symbol": "CleanupStore.reject_batch",
-          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.reject_batch.md"
-        },
-        {
           "symbol": "CleanupStore.scan_pending",
           "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.scan_pending.md"
+        },
+        {
+          "symbol": "CleanupStore.soft_delete_marked_batch",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.similarity_cleanup_store.CleanupStore.soft_delete_marked_batch.md"
         },
         {
           "symbol": "build_store",

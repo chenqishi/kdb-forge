@@ -1,4 +1,4 @@
-"""Use saved knowledge relationships for offline retention and direct review."""
+"""Use saved knowledge relationships for offline retention and direct soft deletion."""
 from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import datetime
@@ -34,8 +34,8 @@ def relations_for(record, allowed):
     return relations, ignored
 
 
-def reject_marked(store, *, data_type, quality_level, relations, batch_size, dry_run):
-    summary = dict(status='complete', scanned_count=0, matched_count=0, rejected=0,
+def soft_delete_marked(store, *, data_type, quality_level, relations, batch_size, dry_run):
+    summary = dict(status='complete', scanned_count=0, matched_count=0, deleted=0,
                    skipped=0, failed=0, unconfirmed=0)
     fields = ['data_type', 'del_flag', 'audit_result', 'quality_level', 'similarity_info', 'simility_info']
     try:
@@ -53,7 +53,7 @@ def reject_marked(store, *, data_type, quality_level, relations, batch_size, dry
                 if marked and not dry_run:
                     # A lost bulk response can follow a successful write.
                     summary['unconfirmed'] = len(marked)
-                    for key, count in store.reject_batch(marked).items():
+                    for key, count in store.soft_delete_marked_batch(marked).items():
                         summary[key] += count
                     summary['unconfirmed'] = 0
         if summary['failed']:
@@ -61,13 +61,13 @@ def reject_marked(store, *, data_type, quality_level, relations, batch_size, dry
         elif summary['skipped']:
             summary['status'] = 'partial'
     except Exception:
-        logging.getLogger(__name__).exception('Could not complete marked review for %s', store.index)
+        logging.getLogger(__name__).exception('Could not soft delete marked knowledge in %s', store.index)
         summary['status'] = 'failed'
-    if summary['rejected'] or summary['unconfirmed']:
+    if summary['deleted'] or summary['unconfirmed']:
         try:
             store.refresh()
         except Exception:
-            logging.getLogger(__name__).exception('Could not refresh marked review for %s', store.index)
+            logging.getLogger(__name__).exception('Could not refresh soft deletes in %s', store.index)
             summary['status'] = 'failed'
     return summary
 

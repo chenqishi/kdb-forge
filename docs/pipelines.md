@@ -59,4 +59,4 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 
 待审核相似项整理使用`knowledge_similarity_cleanup`，只消费已有三类关系，默认审核通过优先、否则保留最新待审项；同范围与knowledge_dedup互斥。接口和恢复语义见[整理任务](knowledge_dedup.md#待审核相似知识整理)。
 
-审核页的 `keep_preferred` 通过检索端提交此任务。`reject_marked` 由检索端在请求内直接执行批量审核。[接口返回](api.md#待审核相似项批量处理)
+审核页的 `keep_preferred` 通过检索端提交此任务。`reject_marked` 由检索端在请求内直接软删除自身带标记的待审知识。[接口返回](api.md#待审核相似项批量处理)

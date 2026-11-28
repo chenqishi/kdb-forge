@@ -241,13 +241,13 @@ Shell文件锁防止同机调度脚本重入；服务提交锁的前提是当前
 | 审核页请求 | 执行结果 |
 | --- | --- |
 | `{"client":"payoneer_olive","cleanup_policy":"keep_preferred"}` | 任务服务接单后立即返回 `data.task_id`。后台读取完整范围及单向关系，优先保留已审核通过的知识，其余按待审入库时间选取，按计划软删。 |
-| `{"client":"payoneer_olive","cleanup_policy":"reject_marked"}` | 检索服务当场把自身带有效标记的待审记录写为 `audit_result=0`。直接返回扫描数、命中数及实际驳回数。 |
+| `{"client":"payoneer_olive","cleanup_policy":"reject_marked"}` | 检索服务当场将自身带有效标记的待审记录软删除，返回扫描数、命中数及实际软删除数 `deleted`。 |
 
-默认策略为 `keep_preferred`，默认质量为 high。`reject_marked` 默认覆盖全部质量。共同参数包括 `index`（默认 client）、`data_type`（默认 qa，可取 segment）、`quality_level`（显式 null 表示全部）、`relations`、`batch_size`、`dry_run`。保留策略的预览也提交为任务，驳回策略的预览同步返回 `matched_count` 并令 `rejected=0`。检索服务从 `KDB_TASK_SERVICE_URL` 读取任务服务地址，默认 `http://127.0.0.1:6000`。
+默认策略为 `keep_preferred`，默认质量为 high。`reject_marked` 默认覆盖全部质量。共同参数包括 `index`（默认 client）、`data_type`（默认 qa，可取 segment）、`quality_level`（显式 null 表示全部）、`relations`、`batch_size`、`dry_run`。保留策略的预览也提交为任务，直接软删除策略的预览同步返回 `matched_count` 和 `deleted=0`。检索服务从 `KDB_TASK_SERVICE_URL` 读取任务服务地址，默认 `http://127.0.0.1:6000`。
 
-例如只有 B 的标记指向 A 时，`reject_marked` 只驳回 B。A 和 B 互相标记时，两条都会被驳回。这个策略检查当前记录的标记，与对方是否还在待审列表无关。使用 `similarity_info`，只有字段缺失时才读取历史字段 `simility_info`。无效 ID、自引用、跨类型及 uncertain/different 均跳过。写入只赋值 `audit_result`，保留正文、关系和删除状态。批量写入检查扫描时的 ES 版本，遇到并发审核或修改会跳过该条。成功后统一刷新一次，重复调用只处理仍待审的记录。
+例如只有 B 的标记指向 A 时，`reject_marked` 只软删除 B。A 和 B 互相标记时，两条都会被软删除。这个策略检查当前记录的标记，与对方是否还在待审列表无关。使用 `similarity_info`，只有字段缺失时才读取历史字段 `simility_info`。无效 ID、自引用、跨类型及 uncertain/different 均跳过。写入 `del_flag=1` 和 `del_reason=similarity_cleanup:reject_marked`，保留审核状态、正文和关系。批量写入检查扫描时的 ES 版本，遇到并发审核或修改会跳过该条。成功后统一刷新一次，重复调用只处理仍待审且未删除的记录。
 
-同步返回中 `status=complete` 表示处理完成，`partial` 表示有并发变化的记录被跳过。系统或逐条写入失败时返回 HTTP 500。`matched_count` 是命中标记的记录数，`rejected` 是 ES 已确认的驳回数，`skipped`、`failed` 和 `unconfirmed` 分别记录并发跳过、逐条失败和回执不确定的记录数。
+同步返回中 `status=complete` 表示处理完成，`partial` 表示有并发变化的记录被跳过。系统或逐条写入失败时返回 HTTP 500。`matched_count` 是命中标记的记录数，`deleted` 是 ES 已确认的软删除数，兼容字段 `rejected` 始终为 0。`skipped`、`failed` 和 `unconfirmed` 分别记录并发跳过、逐条失败和回执不确定的记录数。
 
 ### 保留优先项任务
 
