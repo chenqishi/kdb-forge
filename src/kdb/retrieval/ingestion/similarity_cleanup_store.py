@@ -21,16 +21,25 @@ class CleanupStore:
         self.index = validate_index(index)
         self.client = engine.get_client_by_index(self.index)
 
-    def scan_pending(self, kind, quality, batch_size, *, fields=FIELDS):
+    def scan_pending(self, kind, quality, batch_size, *, fields=FIELDS, chatqa_task_id=None):
         filters = [{'term': {'audit_result': -1}}, {'term': {'del_flag': 0}},
                    {'term': {'data_type': kind}}]
         if quality is not None:
             filters.append({'term': {'quality_level': quality}})
+        if chatqa_task_id is not None:
+            if not isinstance(chatqa_task_id, str) or not chatqa_task_id.strip():
+                raise ValueError('ChatQA batch requires a source task ID')
+            fields = list(dict.fromkeys([*fields, 'task_id', 'from_type']))
+            filters.extend([{'term': {'from_type': 'chat_auto'}}, {'bool': {'minimum_should_match': 1,
+                'should': [{'term': {'task_id.keyword': chatqa_task_id}}, {'term': {'task_id': chatqa_task_id}}]}}])
         rows = scan(self.client, index=self.index, size=batch_size, scroll='5m',
                     query={'query': {'bool': {'filter': filters}}, '_source': fields,
                            'seq_no_primary_term': True})
         try:
             for hit in rows:
+                if chatqa_task_id is not None and (hit['_source'].get('task_id') != chatqa_task_id
+                        or hit['_source'].get('from_type') != 'chat_auto'):
+                    continue
                 yield {**hit['_source'], **{key: hit[key] for key in
                        ('_id', '_index', '_seq_no', '_primary_term')}}
         finally:

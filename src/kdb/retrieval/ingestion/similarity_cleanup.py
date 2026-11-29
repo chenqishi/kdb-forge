@@ -94,12 +94,12 @@ def retention_rank(record):
 
 
 def plan_cleanup(store, *, data_type='qa', quality_level='high', relations=RELATIONS,
-                 batch_size=200, progress=None):
+                 batch_size=200, progress=None, source_rows=None):
     if not relations or not set(relations) <= set(RELATIONS):
         raise ValueError('cleanup only accepts duplicate, overlap and conflict')
     records, edges, skipped = {}, {}, []
     scanned = ignored = 0
-    rows = store.scan_pending(data_type, quality_level, batch_size)
+    rows = store.scan_pending(data_type, quality_level, batch_size) if source_rows is None else source_rows
     try:
         for record in rows:
             if not pending(record, data_type, quality_level) or record['_index'] != store.index:

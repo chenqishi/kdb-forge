@@ -398,6 +398,7 @@ class ChatQAMiningTaskController:
         return True
 
     stage_5_insert_index = _qa_stages.stage_5_insert_index
+    stage_6_keep_preferred = _qa_stages.stage_6_keep_preferred
 
     predict_credits = _common_runtime_accounting.predict_credits
 
@@ -422,9 +423,16 @@ class ChatQAMiningTaskController:
             ("QA质量处理", self.stage_3_qa_quality),
             ("ES Schema转换", self.stage_4_schema_transform),
             ("ES插入索引", self.stage_5_insert_index),
+            ("本批相似知识清理", self.stage_6_keep_preferred),
         ]
 
         try:
+            if os.path.isfile(self.insert_result_file_path):
+                with open(self.insert_result_file_path, encoding='utf-8') as handle:
+                    receipt = json.load(handle)
+                if (receipt.get('chatqa_task_id') == self.task_id and
+                        receipt.get('index') == (self.index_name or self.index or self.client)):
+                    stages = stages[-1:] if receipt.get('upload_complete') else stages[-2:]
             for stage_name, stage_func in stages:
                 remaining_timeout = self._remaining_task_timeout_seconds()
                 if remaining_timeout is not None and remaining_timeout <= 0:
@@ -444,6 +452,9 @@ class ChatQAMiningTaskController:
                     logging.error("=" * 100)
                     logging.error(f"阶段 {stage_name} 执行失败，任务终止")
                     logging.error("=" * 100)
+                    if stage_func == self.stage_6_keep_preferred:
+                        self.status_updater.update_task_result(
+                            self.task_id, json.dumps(self.count_qa_results(), ensure_ascii=False))
                     self.status_updater.update_task_run_status(self.task_id, 1, "error")
                     return False
 

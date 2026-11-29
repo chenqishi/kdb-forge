@@ -49,6 +49,8 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 
 聊天 QA 的本地抽取/质量模块从 `resources/prompts/mining/chat_qa_extract/` 读取通用模板及匹配 client 的模板；模板选择、答案来源处理和字段格式分别以 `kdb.mining.chat.generation.extractor`、`kdb.mining.common.quality`、`kdb.mining.chat.generation.batch` 及其函数契约为准。
 
+每个 `chat_qa_mining` 任务上传本批高质量且质量审核为 accept 的 QA，随后立即进入 `similarity_cleanup` 阶段。它按本任务 ID 选取待审 QA，在同一索引召回 QA 并批量判定。对于 duplicate、overlap、conflict 的直接关系，优先保留审核通过项，其次保留较新的待审项，软删除其余待审项。任务结果中的 `insert_stats.similarity_cleanup` 给出选取、检查、复用及软删除数。批次为空直接完成，原任务重试从上传或清理检查点续跑。
+
 ## 定时入口
 
 定时接线位于 `kdb.entrypoints.scheduled`，业务实现位于 mining/tasks、mining/chat/reports 与 retrieval/maintenance，由 `scripts/scheduled/` 启动；主要入口为 `chat_mining.sh`、`auto_audit_all_indexes.sh`、`chat_learning_report.sh`。脚本保留锁、日志、水位和退出码语义，真实运行前配置解释器与当前运行资源。修改代码不会自动注册 cron 或启动任务。

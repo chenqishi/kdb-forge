@@ -776,8 +776,9 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
     # ------------------------------------------------------------------
     # CRUD
     # ------------------------------------------------------------------
-    def insert(self, data: Dict[str, Any], index_names: IndexNames = None, refresh_imm: bool = False) -> bool:
-        """用 ES8 update(doc_as_upsert) 写入一条已含向量的文档。"""
+    def insert(self, data: Dict[str, Any], index_names: IndexNames = None, refresh_imm: bool = False,
+               *, create_only: bool = False) -> bool:
+        """写入带向量的文档。create_only 使用 ES 原子创建，已有记录返回版本冲突。"""
         if "_id" not in data:
             logger.error("数据必须包含_id字段")
             return False
@@ -803,8 +804,12 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
         ok = True
         for binding, names in self._group_indexes(index_names):
             for index in names:
-                response = binding.es.update(index=index, id=doc_id, doc=payload, doc_as_upsert=True, refresh=refresh_imm)
-                ok = ok and _response_value(response, "result") in {"created", "updated", "noop"}
+                if create_only:
+                    response = binding.es.create(index=index, id=doc_id, document=payload, refresh=refresh_imm)
+                    ok = ok and _response_value(response, "result") == "created"
+                else:
+                    response = binding.es.update(index=index, id=doc_id, doc=payload, doc_as_upsert=True, refresh=refresh_imm)
+                    ok = ok and _response_value(response, "result") in {"created", "updated", "noop"}
                 if refresh_imm:
                     binding.es.indices.refresh(index=index)
         return ok

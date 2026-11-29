@@ -102,6 +102,9 @@ flowchart TB
   TASK --> DOC[文档挖掘 document]
   TASK --> WEB[网页挖掘 web]
   TASK --> CHAT[对话挖掘 chat]
+  CHAT -->|本批入库完成| CHATKEEP[chatqa_cleanup：按来源任务 ID 检查本批 QA]
+  CHATKEEP -->|同索引批量判定关系| BATCHCHECK[ingestion/conflict_jobs]
+  CHATKEEP -->|keep_preferred| CLEANRULE
   TASK --> DTASK[知识去重任务 tasks/deduplication]
   TASK --> CLEANUP[待审核相似项整理 tasks/similarity_cleanup]
   CLEANUP --> BRIDGE

@@ -1,5 +1,5 @@
 {
-  "contract_count": 911,
+  "contract_count": 932,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -654,6 +654,10 @@
         {
           "symbol": "stage_5_insert_index",
           "schema_file": "function_schema/kdb.mining.chat.workflows.qa.stages.stage_5_insert_index.md"
+        },
+        {
+          "symbol": "stage_6_keep_preferred",
+          "schema_file": "function_schema/kdb.mining.chat.workflows.qa.stages.stage_6_keep_preferred.md"
         }
       ]
     },
@@ -3143,6 +3147,10 @@
         {
           "symbol": "test_quality_stage_runs_independent_review_model",
           "schema_file": "function_schema/tests.mining.test_chat_controller_answer_source_restore.test_quality_stage_runs_independent_review_model.md"
+        },
+        {
+          "symbol": "test_chatqa_upload_immediately_runs_scoped_cleanup_and_resumes",
+          "schema_file": "function_schema/tests.mining.test_chat_controller_answer_source_restore.test_chatqa_upload_immediately_runs_scoped_cleanup_and_resumes.md"
         }
       ]
     },
@@ -3787,6 +3795,10 @@
         {
           "symbol": "test_same_provider_indexes_each_get_the_route_budget",
           "schema_file": "function_schema/tests.retrieval.test_es8_interface.test_same_provider_indexes_each_get_the_route_budget.md"
+        },
+        {
+          "symbol": "test_chatqa_creates_atomically_and_preserves_existing_knowledge",
+          "schema_file": "function_schema/tests.retrieval.test_es8_interface.test_chatqa_creates_atomically_and_preserves_existing_knowledge.md"
         }
       ]
     },
@@ -4727,6 +4739,98 @@
         {
           "symbol": "test_task_busy_and_unconfirmed_submission",
           "schema_file": "function_schema/tests.retrieval.test_review_cleanup_http.test_task_busy_and_unconfirmed_submission.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ingestion/chatqa_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "batch_summary",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.chatqa_cleanup.batch_summary.md"
+        },
+        {
+          "symbol": "_retention_lock",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.chatqa_cleanup._retention_lock.md"
+        },
+        {
+          "symbol": "_confirmed_prior_deletes",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.chatqa_cleanup._confirmed_prior_deletes.md"
+        },
+        {
+          "symbol": "cleanup_chatqa_batch",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.chatqa_cleanup.cleanup_chatqa_batch.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/entrypoints/cli/chatqa_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "finish_upload",
+          "schema_file": "function_schema/kdb.entrypoints.cli.chatqa_cleanup.finish_upload.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/chat/pipeline.py",
+      "contracts": [
+        {
+          "symbol": "ChatQAMiningTaskController.run_all_stages",
+          "schema_file": "function_schema/kdb.mining.chat.pipeline.ChatQAMiningTaskController.run_all_stages.md"
+        }
+      ]
+    },
+    {
+      "source_file": "tests/retrieval/test_chatqa_cleanup.py",
+      "contracts": [
+        {
+          "symbol": "BatchStore.scan_pending",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.BatchStore.scan_pending.md"
+        },
+        {
+          "symbol": "BatchStore.recall",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.BatchStore.recall.md"
+        },
+        {
+          "symbol": "BatchStore.read",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.BatchStore.read.md"
+        },
+        {
+          "symbol": "BatchStore.patch",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.BatchStore.patch.md"
+        },
+        {
+          "symbol": "BatchStore.refresh_pending",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.BatchStore.refresh_pending.md"
+        },
+        {
+          "symbol": "seed",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.seed.md"
+        },
+        {
+          "symbol": "test_whole_batch_prefers_approved_then_newer_and_leaves_unrelated_pairs",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.test_whole_batch_prefers_approved_then_newer_and_leaves_unrelated_pairs.md"
+        },
+        {
+          "symbol": "test_saved_relations_cross_read_batches_and_uncertain_is_retained",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.test_saved_relations_cross_read_batches_and_uncertain_is_retained.md"
+        },
+        {
+          "symbol": "test_failed_batch_defers_all_deletes_and_retries_only_open_checks",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.test_failed_batch_defers_all_deletes_and_retries_only_open_checks.md"
+        },
+        {
+          "symbol": "test_task_scope_in_es_and_empty_results_never_fall_back_to_index",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.test_task_scope_in_es_and_empty_results_never_fall_back_to_index.md"
+        },
+        {
+          "symbol": "test_cli_receipt_empty_mismatch_failure_and_idempotence",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.test_cli_receipt_empty_mismatch_failure_and_idempotence.md"
+        },
+        {
+          "symbol": "test_partial_upload_retries_same_batch_and_counts_own_exact_ids_once",
+          "schema_file": "function_schema/tests.retrieval.test_chatqa_cleanup.test_partial_upload_retries_same_batch_and_counts_own_exact_ids_once.md"
         }
       ]
     }

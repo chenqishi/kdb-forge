@@ -125,6 +125,27 @@ def routed_clients():
     return engine, clients
 
 
+def test_chatqa_creates_atomically_and_preserves_existing_knowledge(routed_clients):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from elasticsearch import ConflictError
+    from kdb.retrieval.ingestion.writes import insert_data
+
+    engine, _ = routed_clients
+    client = engine.get_client_by_index('qa_one')
+    client.create = Mock(side_effect=[{'result': 'created'}, ConflictError('exists', Mock(), {})])
+    client.update = Mock(side_effect=AssertionError('an exact ID must never be overwritten'))
+    interface = SimpleNamespace(engine=engine, check_duplicate=True,
+                                process_one_data=lambda data, **kw: data.update(_id='hashed-id') or True)
+    data = {'title': 'q', 'audit_result': -1}
+    assert insert_data(interface, data, index_name='qa_one', create_only=True) == (True, '')
+    assert data['_id'] == 'hashed-id'
+    assert insert_data(interface, data, index_name='qa_one', create_only=True) == (False, '数据重复')
+    assert client.create.call_args.kwargs == dict(index='qa_one', id='hashed-id', refresh=False,
+                                                  document={'title': 'q', 'audit_result': -1})
+    client.update.assert_not_called()
+
+
 def test_router_exact_and_pattern_route_and_reuses_provider(routed_clients):
     engine, clients = routed_clients
     assert engine.get_client_by_index("qa_one") is engine.get_client_by_index("qa_two")

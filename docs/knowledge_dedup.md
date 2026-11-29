@@ -236,6 +236,8 @@ Shell文件锁防止同机调度脚本重入；服务提交锁的前提是当前
 
 ## 待审核相似知识整理
 
+ChatQA 挖掘在入库后立即对当前批次执行 `keep_preferred`。起点限定为本次任务写入的待审、高质量 QA，直接关联的旧 QA 也参与取舍。软删除记录的 `del_reason` 包含 ChatQA 任务 ID 和保留 ID，任务目录中的 `similarity_cleanup_journal.jsonl` 保存写入前快照。[ChatQA 流程](pipelines.md#阶段与具体开关)
+
 审核页通过检索服务的 `POST /knowledge_similarity_cleanup` 选择 `cleanup_policy`。两种处理都使用已经保存的离线关系，仅接受 `duplicate`、`overlap`、`conflict`。每次处理一个索引和一种知识类型。
 
 | 审核页请求 | 执行结果 |

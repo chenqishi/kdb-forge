@@ -188,7 +188,7 @@ def stage_5_insert_index(self):
             --data_file={self.search_data_file_path} \
             --config_path={index_config_path} \
             --index_name_assign={target_index_name} \
-            --is_only_title=true \
+            --chatqa_task_id={shlex.quote(self.task_id)} \
             --allowed_quality_levels=high \
             --required_review_decision=accept \
             --result_file={shlex.quote(self.insert_result_file_path)}"""
@@ -199,3 +199,13 @@ def stage_5_insert_index(self):
     else:
         logging.error("ES插入索引阶段失败")
         return False
+
+
+def stage_6_keep_preferred(self):
+    """处理当前 ChatQA 入库批次的相似关系。"""
+    self.status_updater.update_task_stage(self.task_id, "similarity_cleanup")
+    index = self.index_name or self.index or self.client
+    cmd = shlex.join([sys.executable, '-m', 'kdb.entrypoints.cli.chatqa_cleanup',
+                      '--result-file', self.insert_result_file_path, '--index', index,
+                      '--task-id', self.task_id])
+    return self._run_command(cmd, 'similarity_cleanup')
