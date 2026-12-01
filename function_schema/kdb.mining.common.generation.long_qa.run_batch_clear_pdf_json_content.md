@@ -43,6 +43,10 @@
 - `load_business_context` / `clear_pdf_json_content_local` / `mark_local_qa_quality`
 - `kdb.shared.clients.local_llm_adapter.request_knowledge_llm`
 
+## Wayfair 文档
+
+上传映射首列的客户标识选择文档规则，每组问答校验原文引证及所列适用条件，保留文件名、页码和通过校验的 source_quote。
+
 ## SQL
 
 本契约未新增 SQL；具体外部边界见所列当前实现。

@@ -1,5 +1,5 @@
 {
-  "contract_count": 932,
+  "contract_count": 938,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -718,6 +718,31 @@
       ]
     },
     {
+      "source_file": "src/kdb/mining/common/generation/document_scope.py",
+      "contracts": [
+        {
+          "symbol": "_compact",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope._compact.md"
+        },
+        {
+          "symbol": "check_evidence",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope.check_evidence.md"
+        },
+        {
+          "symbol": "extract_scoped_qa",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope.extract_scoped_qa.md"
+        },
+        {
+          "symbol": "scoped_clauses",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope.scoped_clauses.md"
+        },
+        {
+          "symbol": "wayfair_document_rules",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope.wayfair_document_rules.md"
+        }
+      ]
+    },
+    {
       "source_file": "src/kdb/mining/common/generation/long_qa.py",
       "contracts": [
         {
@@ -755,6 +780,10 @@
         {
           "symbol": "split_segment_for_qa",
           "schema_file": "function_schema/kdb.mining.common.generation.long_qa.split_segment_for_qa.md"
+        },
+        {
+          "symbol": "extract_from_pages",
+          "schema_file": "function_schema/kdb.mining.common.generation.long_qa.extract_from_pages.md"
         }
       ]
     },

@@ -2,7 +2,7 @@
 
 ## Signature
 
-`clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtract, from_file_name, use_image_content=0, image_placeholder_map=None)`
+`clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtract, from_file_name, use_image_content=0, image_placeholder_map=None, document_rules='')`
 
 ## Description
 
@@ -33,6 +33,10 @@
 - 每个硬窗口单独调用 Dify 分段；Dify 无有效分段时使用 `fallback_page_segments` 按 10 页兜底。
 - QA 抽取前调用 `split_segment_for_qa`，默认进一步限制为 30000 字符且不超过 10 页。
 - 分段时不使用图片内容；QA 抽取是否使用图片 URL 由 `use_image_content` 控制，且 `add_image_context=0`。
+
+## Wayfair 文档
+
+上传映射首列的客户标识选择文档规则，每组问答校验原文引证及所列适用条件，保留文件名、页码和通过校验的 source_quote。
 
 ## SQL
 

@@ -115,6 +115,7 @@ flowchart TB
   CLEANRULE --> CLEANSTORE[similarity_cleanup_store：批量复核 / CAS软删 / journal]
   MARKED -->|CAS 写入 del_flag 和 del_reason| CLEANSTORE
   DOC --> COMMON[挖掘公共模块 common]
+  COMMON -->|Wayfair 文档抽取| SCOPE[客户提示词与原文范围校验]
   WEB --> COMMON
   CHAT --> COMMON
   CHAT --> BRIDGE[检索衔接 mining/bridges/retrieval]
