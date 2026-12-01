@@ -47,7 +47,7 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 
 业务上下文构建与通用质量后处理失败时，这两条管道会沿现有逻辑降级跳过，不能将启用开关视为完整质量验收。其他管道及直接入库 API 各自保留原有参数、默认索引与处理规则。
 
-Wayfair 文档上传和重新生成根据映射首列客户名自动加载 `resources/prompts/mining/document_qa/wayfair.md`，不依赖业务上下文开关。QA 的来源引文必须能在当页组定位，列出的限定词同时进入题目和答案；首次不合格的候选会重抽。已知运费条款同时匹配正文及邻近场景时还要验证独立问答，漏掉时从同一小节直接提取当前原句，并附上在前文核实过的范围。
+Wayfair 文档上传和重新生成根据映射首列客户名自动加载 `resources/prompts/mining/document_qa/wayfair.md`，不依赖业务上下文开关。QA 的来源引文必须能在当页组定位，列出的限定词同时进入题目和答案；首次不合格的候选会重抽。已知运费条款同时匹配正文及邻近场景时还要验证独立问答，漏掉时从同一小节直接提取当前原句，并附上在前文核实过的范围。个别页组经复核仍没有可靠问答时记录页码和候选，继续处理其他页。
 
 聊天 QA 的本地抽取/质量模块从 `resources/prompts/mining/chat_qa_extract/` 读取通用模板及匹配 client 的模板；模板选择、答案来源处理和字段格式分别以 `kdb.mining.chat.generation.extractor`、`kdb.mining.common.quality`、`kdb.mining.chat.generation.batch` 及其函数契约为准。
 

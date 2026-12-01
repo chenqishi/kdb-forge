@@ -261,3 +261,21 @@ def test_wayfair_local_backend_keeps_later_pages_and_does_not_quote_the_file_nam
                                           max_chars=70, document_rules=wayfair_document_rules('wayfair'))
     assert len(result) == 1 and result[0]['from_page'] == [2, 2]
     assert result[0]['source_quote'] in body
+
+
+def test_wayfair_replay_skips_unverifiable_page_and_keeps_other_pages(monkeypatch, tmp_path, caplog):
+    from kdb.mining.common.generation import long_qa
+
+    monkeypatch.setattr(long_qa, 'split_segment_for_qa', lambda *args, **kwargs: [{'pages': [1, 1]}, {'pages': [2, 2]}])
+    pages = _make_pages(2, text_len=1050)
+    pages['2'][0]['text_content'] = '在处理 Wayfair 小型包裹时，使用 FedEx。装运要计入第三方计费账户，以享受运费费率。'
+    pages['1'][0]['text_content'] *= 2
+    source = tmp_path / 'document.json'
+    source.write_text(json.dumps(pages, ensure_ascii=False), encoding='utf-8')
+    invalid = DummyDify('问题: 运费由谁承担？\n答案: 总是由商家负责。【条件】-【依据】未给出的结论。')
+    result = long_qa.clear_pdf_json_content(str(source), str(tmp_path / 'qa.json'),
+                                            DummyDify(None), invalid, 'manual.docx',
+                                            document_rules=long_qa.wayfair_document_rules('wayfair'))
+    assert len(result) == 1 and result[0]['from_page'] == [2, 2]
+    assert '第三方计费账户' in result[0]['source_quote']
+    assert 'pages=[1, 1]' in caplog.text

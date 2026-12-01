@@ -109,7 +109,8 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
         accepted.append({'q': f'{scope}，{topic}？', 'a': f'{scope}，{readable_quote}',
                          'from_file_name': filename, 'from_page': citation_pages, 'source_quote': quote})
     if rows and not accepted:
-        raise ValueError(f'{filename} 第 {pages} 页的全部候选均未通过原文校验')
+        logging.warning('Wayfair 文档页组未产出有据问答 file=%s pages=%s 首轮候选=%s',
+                        filename, pages, [r['q'][:100] for r in rows[:8]])
     seen = set()
     result = []
     for row in accepted:
