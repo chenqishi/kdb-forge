@@ -1,3 +1,5 @@
 # annotate_scenarios
 
 给本页组经核实的 QA 添加 scenario_tags、wayfair_source_conditions、有适用范围时的 scope_qualified 和至多一个 synonyms_title。由原抽取模型补回缺失的元数据，同题不同来源不在同一复核批次。失败时尝试从问句改写短问并保留已知适用条件。原始问答、文件、页码和引文保留。无 SQL。
+
+优先从正式问句中定位的业务主句生成简问，保留定义对象、正式菜单名、否定和主句动作。仍需采用模型自由改写时对原主句的核心文字和询问意图进行对齐。只有通过校验的简问才输出 scope_free_question_verified=true。缺失或未通过的简问留空并记录。

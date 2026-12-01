@@ -31,13 +31,17 @@ def split_markers(text):
     return pieces[0].strip(), {key: value.strip() for key, value in zip(pieces[1::2], pieces[2::2])}
 
 
-def leading_condition(question):
+def leading_condition(question, verified_terms=()):
     """Return an independent leading qualifier and the remainder of a question."""
     parts = re.split('[，,]', question, maxsplit=1)
     if len(parts) != 2:
         return '', question
     prefix, rest = parts
-    if (re.match(r'^(如果|若|如选择|当|除非|未经|仅限|只有|对于|针对|在.+(?:中|下|内|时|后|期间))', prefix)
+    if re.search(r'什么情况|什么情形|哪些情况|何种情况', prefix):
+        return '', question
+    if any(''.join(word.split()).casefold() in ''.join(prefix.split()).casefold() for word in verified_terms):
+        return prefix, rest.strip()
+    if (re.match(r'^(如果|若|如选择|当|除非|未经|仅限|只有|对于|针对|与.+不同|在.+(?:中|下|内|时|后|期间))', prefix)
                 or re.search(r'(?:情况下|场景下|情形下|时|后|期间|前提下|服务中)$', prefix)
                 or re.match(r'^(?:if|when|for|in)\s', prefix, re.I)):
         return prefix, rest.strip()
@@ -60,6 +64,10 @@ def _short_question(question, alias, focus, selected, preserve=None):
     text = alias.rstrip('？?')
     if re.search(r'(?:修改|设置|使用|启用|查询|计算)的(?:方法|方式|账户|发货)|(?:除非|如果|对于|通过)[，,]', text):
         return ''
+    if re.search(r'^(?:但|但是|而且|否则|而|并且)|[（(]\s*[）)]|与\s*不同|(?:通过|运输至|运往|发往|发货至|对于|针对|前往|运至|与|至|向)$', text):
+        return ''
+    if re.search(r'(?:运往|发货至|发往|运输至)\s*Wayfair\s*[,，]', text, re.I):
+        return ''
     if (len(text) < 4 or text.casefold() == qtext.casefold() or not _has_subject(text)
             or len(text) > max(80, len(qtext) + 12) or re.search(r'[\n【】。！？?]|https?://', text)
             or matching_scenarios(text, selected)):
@@ -75,7 +83,7 @@ def _short_question(question, alias, focus, selected, preserve=None):
                   if m.size >= 2)
     if not any(len(word) >= 2 and _has_subject(word) and word in source and word in target for word in shared):
         return ''
-    asks_payer = r'谁.{0,3}(承担|支付|负担|负责|出|付)|由谁|谁买单|who (pays|bears)'
+    asks_payer = r'谁.{0,3}(承担|支付|负担|负责|出|付)|由谁|谁买单|哪一方.{0,3}(?:负责|支付|承担|负担)|who (pays|bears)'
     payer = re.search(asks_payer, text, re.I)
     original_payer = re.search(asks_payer, qtext, re.I)
     if (payer and not original_payer) or (original_payer and not payer and re.search(r'费用|运费|成本', qtext)):
@@ -83,7 +91,7 @@ def _short_question(question, alias, focus, selected, preserve=None):
     asks_reason = r'为什么|为何|为啥|什么原因|原因是什么|\bwhy\b'
     if bool(re.search(asks_reason, qtext, re.I)) != bool(re.search(asks_reason, text, re.I)):
         return ''
-    if not alias.endswith(('？', '?')) and not re.search(r'谁|什么|哪|如何|何时|何处|何种|为何|怎样|怎么|为什么|是不是|是否|多少|几|能否|吗|么|\b(?:who|what|how|when|where|why|can|is|are|do)\b', text, re.I):
+    if not alias.endswith(('？', '?')) and not re.search(r'谁|什么|哪|如何|何时|何处|何种|有何|有无|为何|怎样|怎么|为什么|是不是|是否|多少|多长时间|多久|几|能否|吗|么|\b(?:who|what|how|when|where|why|can|is|are|do)\b', text, re.I):
         return ''
     return text + ('?' if question.isascii() else '？')
 
@@ -92,8 +100,21 @@ def _without_scenarios(question, selected):
     text = question.strip().rstrip('？?')
     if not selected:
         return text
-    prefix, rest = leading_condition(text)
+    # Removing a destination alone can leave “发货至” without its object.
+    # Drop a supplementary route as a clause, or retain only a natural verb.
+    segments = re.split('[，,]', text)
+    if len(segments) > 2:
+        segments = [part for index, part in enumerate(segments)
+                    if not (0 < index < len(segments) - 1 and re.match(r'^(?:从|由)', part)
+                            and re.search(r'(?:发货至|运输至|运往|发往)', part)
+                            and matching_scenarios(part, selected))]
+        text = '，'.join(segments)
+    route_options = re.search(r'(?:从|由)[^，,？?]{1,55}(?:发货至|运输至|运往|发往)[^，,？?]{1,45}?(?=有哪些支持的交叉转运点)', text)
+    if route_options and matching_scenarios(route_options[0], selected):
+        text = (text[:route_options.start()] + text[route_options.end():]).replace('有哪些支持的交叉转运点', '有哪些可用的交叉转运点')
+    prefix, rest = leading_condition(text, selected)
     if (prefix and matching_scenarios(prefix, selected) and _has_subject(rest)
+            and not re.match(r'但|而|否则', rest)
             and not re.search(r'(?:向|从|通过|与|在|为|对于|针对)$', rest.strip('？?'))):
         text = rest
     # A policy attribution can introduce a complete question even without “时”.
@@ -107,12 +128,17 @@ def _without_scenarios(question, selected):
                 pattern = r'(?<![a-zA-Z0-9])' + pattern + r'(?![a-zA-Z0-9])'
             # A project, account or campaign can itself be the object of a verb.
             # Retain its noun when removing a qualifying proper name.
-            head = re.search(r'(项目|活动|账户|包裹|接口|系统)$', alias)
+            head = re.search(r'(项目|活动|发货账户|账户|包裹|接口|系统|配件|整件)$', alias)
+            if re.search(r'(交叉转运(?:点)?|CAXD)$', alias, re.I):
+                route = r'(?:运输至|运至|发往|运往|发货至)\s*(?:Wayfair\s*)?' + pattern + r'点?'
+                text = re.sub(route, '运达', text, flags=re.I)
+            text = re.sub(r'(?:发往|运往|发货至|交付至|运输至)\s*' + pattern + '的', '', text, flags=re.I)
             if not head:
                 pattern += r'(?:\s*的)?'
             text = re.sub(pattern, head[1] if head else '', text, flags=re.I)
     text = re.sub(r'在\s*(?:Wayfair\s*)?(?:包裹)?运输政策下[，,]?', '', text)
     text = re.sub(r'Wayfair\s+(?=(项目|活动|账户|运输政策))', '', text)
+    text = re.sub(r'\s*[（(]\s*[）)]', '', text)
     text = re.sub(r'\s+', ' ', text).strip(' ，,')
     text = re.sub(r'(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])', '', text)
     text = re.sub(r'^的|(?<=[，,])的', '', text)
@@ -122,20 +148,68 @@ def _without_scenarios(question, selected):
     return text
 
 
+def _same_intent(question, alias, selected, source_derived=False):
+    core = _without_scenarios(question, selected).strip('？?')
+    alias = alias.strip('？?')
+    if not core:
+        return False
+    # Preserve the business action and its polarity even when only one
+    # character changed (无法控制 cannot become 可以控制).
+    negative = r'(?:无法|不能|不得|不可|不应|不需|不会|未能|未获|不属于|不必|未经|不允许)'
+    if bool(re.search(negative, core)) != bool(re.search(negative, alias)):
+        return False
+    if any(term in core and term not in alias for term in ('必须', '除非', '可能', '仅限', '不得超过')):
+        return False
+    if bool(re.search(r'有几(?:种|个)|多少(?:种|个)|how many', core, re.I)) != bool(re.search(r'有几(?:种|个)|多少(?:种|个)|how many', alias, re.I)):
+        return False
+    if re.search(r'帮助|以便|以确保', core) and not re.search(r'帮助|以便|以确保', alias):
+        return False
+    if source_derived:
+        # The candidate was composed from this same clause by one of the
+        # finite interrogative substitutions; only model prose needs alignment.
+        return True
+    def normalize(text):
+        text = re.sub(r'在什么情况下|什么情况下|在哪些情况下|何时|什么时候', '何时', text)
+        text = re.sub(r'怎样|怎么|如何', '如何', text)
+        text = re.sub(r'哪种|哪类|何种', '哪种', text)
+        return ''.join(ch for ch in text.casefold() if ch.isalnum())
+    left, right = normalize(core), normalize(alias)
+    if not left or not right:
+        return False
+    fronted = re.fullmatch(r'(.+?)如何([\u3400-\u9fff]{1,3})', left)
+    if fronted and right == '如何' + fronted[2] + fronted[1]:
+        return True
+    shared = sum(match.size for match in SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks())
+    return shared >= 0.78 * max(len(left), len(right))
+
+
 def _fallback_question(question, selected, preserve=None):
     original = _without_scenarios(question, selected)
     if not original:
         return ''
+    duration = re.search(r'(?:可(?:以)?|能)延长多久的([^，,？?]+时间)$', original)
+    if duration:
+        candidate = _short_question(question, original[:duration.start()] + duration[1] + '可以延长多久',
+                                    duration[1], selected, preserve)
+        if candidate:
+            return candidate
     reduced = _short_question(question, original, original, selected, preserve)
     if reduced:
         return reduced
+    definition = re.fullmatch(r'(.*?)(?:的定义)?是什么', original)
+    if definition:
+        topic = definition[1]
+        candidate = _short_question(question, '什么算' + topic, topic, selected, preserve)
+        if candidate:
+            return candidate
     awkward = re.fullmatch(r'(.+?)(?:应|要)注意什么关于(.+)', original)
     if awkward:
         candidate = _short_question(question, f'{awkward[1]}，{awkward[2]}需要注意什么', awkward[2], selected, preserve)
         if candidate:
             return candidate
     replacers = (
-        ('是什么', '是指什么'), ('怎么办', '怎样处理'), ('如何', '怎样'), ('怎样', '如何'), ('怎么', '如何'),
+        ('在什么情况下', '在哪些情况下'), ('什么情况下', '在什么情形下'), ('哪项', '哪一项'), ('多久', '多长时间'),
+        ('基于什么确定', '根据什么来确定'), ('怎样的变化', '哪些变化'), ('需要多长时间', '要多久'), ('提供什么信息', '提供哪些信息'), ('承担什么成本', '承担哪些成本'), ('是什么', '是指什么'), ('怎么办', '怎样处理'), ('如何', '怎样'), ('怎样', '如何'), ('怎么', '如何'),
         ('是否', '是不是'), ('有哪些', '有什么'), ('哪些类型', '哪几类'), ('哪些规定', '什么规定'), ('哪些', '哪些具体'), ('哪个', '哪一个'), ('哪类', '哪种'),
         ('什么步骤', '哪些步骤'), ('什么准则', '哪些准则'), ('什么条件', '哪些条件'),
         ('哪两种', '哪两类'), ('哪种', '何种'), ('什么方式', '哪种方式'), ('什么功能', '哪些功能'), ('什么作用', '哪些作用'), ('什么帮助', '哪些帮助'), ('什么要求', '哪些要求'),
@@ -161,14 +235,25 @@ def annotate_scenarios(rows, catalog, request_rows):
         terms = row.pop('_source_conditions', [])
         markers = row.pop('_scenario_markers', {})
         required = row.pop('_clause_conditions', [])
-        row['wayfair_source_conditions'] = list(dict.fromkeys(terms))
+
         # Ground vocabulary in this excerpt. Both the question
         # and its answer must refer to each value, independent of the model labels.
         evidence = row.pop('_scenario_evidence', row['source_quote'])
+        for match in re.finditer(r'(?:^|[，,]\s*)((?:非)?定制\s*SKU)\s*的', row['q'], re.I):
+            modifier = ''.join(match[1].split()).casefold()
+            if modifier in ''.join(row['a'].split()).casefold() and modifier in ''.join(evidence.split()).casefold():
+                terms.append(modifier)
+        row['wayfair_source_conditions'] = list(dict.fromkeys(terms))
         grounded = matching_scenarios(evidence + '\n' + '|'.join(terms), catalog)
         candidates = matching_scenarios(row['q'], matching_scenarios(row['a'], grounded))
-        prefix, _ = leading_condition(row['q'])
+        # A quoted product/menu name or the object of an eligibility question
+        # is the subject. Retain it verbatim, even if it contains a catalog term.
+        scope_text = re.sub(r'“[^”]+”(?=工具|功能|页面|选项|栏目|系统)|符合[^，,？?]{1,18}资格', '', row['q'])
+        candidates = matching_scenarios(scope_text, candidates)
+        prefix, _ = leading_condition(row['q'], terms)
         certain = matching_scenarios(prefix + '|' + '|'.join(required), candidates)
+        for path in re.finditer(r'(?:发往|运往|发货至|交付至|运输至|从)\s*([^，,？?]{1,16}?)(?=的|客户|境内|仓库|交叉转运点)', row['q']):
+            certain.update(matching_scenarios(path[1], candidates))
         # Validated condition tokens can supply canonical values even when the
         # extra annotation was omitted. The words occur in the question, answer
         # and source independently (check_evidence).
@@ -179,7 +264,7 @@ def annotate_scenarios(rows, catalog, request_rows):
             # Explicit locations or other modifiers still apply to definitions
             # (e.g. a country-specific definition of "eligible products").
             topic = row['q'].strip('？?')
-            topic = re.sub(r'^什么(?:是|算|叫)|(?:是指什么|是什么|的定义)$', '', topic).strip()
+            topic = re.sub(r'^什么(?:是|算|叫)|(?:的定义(?:是什么)?|是指什么|是什么)$', '', topic).strip()
             for label, aliases in list(candidates.items()):
                 if any(topic.casefold() == term.casefold() for term in aliases):
                     candidates.pop(label)
@@ -187,6 +272,16 @@ def annotate_scenarios(rows, catalog, request_rows):
         if prefix or required or (terms and (not is_definition or certain)):
             row['scope_qualified'] = True
         unmapped = {word: (word,) for word in required if not matching_scenarios(word, certain)}
+        if not is_definition:
+            for term in terms:
+                # A verified but uncatalogued adjectival qualifier (“试点批次的”)
+                # can be removed with its particle.
+                for modifier in re.findall(r'(?:^|[，,])([^，,]+?)的', row['q']):
+                    if ''.join(modifier.split()).casefold() == term.casefold():
+                        unmapped[modifier] = (modifier,)
+        if terms and prefix and any(''.join(term.split()).casefold() in ''.join(prefix.split()).casefold() for term in terms):
+            # Keep the verified original wording including spaces in SKU codes.
+            unmapped[prefix] = (prefix,)
         pending.append((row, candidates, certain, markers, unmapped))
 
     def apply(row, candidates, certain, metadata, unmapped):
@@ -206,13 +301,20 @@ def annotate_scenarios(rows, catalog, request_rows):
         mentioned = matching_scenarios(row['q'], catalog)
         preserve = {} if selected else mentioned
         alias = metadata.get('短问', '')
+        derived = _fallback_question(row['q'], selected, preserve)
+        if derived and _same_intent(row['q'], derived, selected, source_derived=True):
+            row['synonyms_title'] = [derived]
+            row['scope_free_question_verified'] = True
+            return True
         if matching_scenarios(alias, {key: terms for key, terms in catalog.items()
                                       if key not in mentioned}):
             return False
         short = _short_question(row['q'], alias, metadata.get('焦点', ''), selected, preserve)
-        if short:
+        if short and _same_intent(row['q'], short, selected):
             row['synonyms_title'] = [short]
-        return bool(short)
+            row['scope_free_question_verified'] = True
+            return True
+        return False
 
     missing = []
     for row, candidates, certain, markers, unmapped in pending:
@@ -248,8 +350,9 @@ def annotate_scenarios(rows, catalog, request_rows):
             if not row['synonyms_title']:
                 selected = {**unmapped, **{key: candidates[key] for key in row['scenario_tags']}}
                 short = _fallback_question(row['q'], selected, {} if selected else matching_scenarios(row['q'], catalog))
-                if short:
+                if short and _same_intent(row['q'], short, selected, source_derived=True):
                     row['synonyms_title'] = [short]
+                    row['scope_free_question_verified'] = True
                 else:
                     logging.warning('Wayfair 短问待复核 file=%s pages=%s question=%s',
                                     row['from_file_name'], row['from_page'], row['q'])

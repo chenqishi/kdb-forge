@@ -1,5 +1,5 @@
 {
-  "contract_count": 953,
+  "contract_count": 956,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -742,6 +742,10 @@
           "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._has_subject.md"
         },
         {
+          "symbol": "_same_intent",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._same_intent.md"
+        },
+        {
           "symbol": "_short_question",
           "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._short_question.md"
         },
@@ -777,6 +781,14 @@
         {
           "symbol": "_compact",
           "schema_file": "function_schema/kdb.mining.common.generation.document_scope._compact.md"
+        },
+        {
+          "symbol": "_usable_question",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope._usable_question.md"
+        },
+        {
+          "symbol": "_usable_quote",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope._usable_quote.md"
         },
         {
           "symbol": "check_evidence",

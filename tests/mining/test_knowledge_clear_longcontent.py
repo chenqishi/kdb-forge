@@ -330,7 +330,8 @@ def test_wayfair_short_alias_repair_keeps_same_title_sources_separate_and_unmapp
 
     annotate_scenarios(rows, {}, repair)
     assert len(calls) == 2
-    assert [row['synonyms_title'] for row in rows] == [['怎样核对出库单？'], ['出库单该如何核对？']]
+    assert all(row['synonyms_title'] == ['出库单如何核对？'] for row in rows)
+    assert [row['source_quote'] for row in rows] == ['仓库记录', '清点记录']
     assert all(row['scope_qualified'] and row['scenario_tags'] == [] for row in rows)
 
 
@@ -351,3 +352,104 @@ def test_wayfair_source_clause_tags_and_alias_survive_annotation_outage():
     assert row['source_quote'] == sentence and row['from_page'] == [1, 2]
     assert set(row['scenario_tags']) >= {'加拿大', '补发配件'} and row['scope_qualified']
     assert row['synonyms_title'] == ['运费如何结算？']
+
+
+def test_wayfair_country_alias_keeps_warehouse_restriction_question():
+    from kdb.mining.common.generation.document_scenarios import _fallback_question
+
+    question = '加拿大客户的订单发货仓库有何限制？'
+    assert _fallback_question(question, {'加拿大': ('加拿大',)}) == '客户的订单发货仓库有何限制？'
+
+
+def test_wayfair_scoped_caxd_canonical_term_requires_matching_section():
+    from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
+
+    prefix = '加拿大的补发配件履约服务如何开展？该批补发配件将送至加拿大交叉转运（CAXD）点。'
+    sentence = '本次运输成本不会从后续凭单中扣除。'
+    rules = wayfair_document_rules('wayfair')
+    row, = extract_scoped_qa(lambda p: [], sentence, prefix, '补发配件.docx', [2, 2], rules)
+    assert set(row['scenario_tags']) == {'加拿大', '补发配件', '加拿大交叉转运'}
+    assert '加拿大交叉转运' in row['q'] and '加拿大交叉转运' in row['a']
+    assert row['source_quote'] == sentence and row['synonyms_title'] == ['运费如何结算？']
+    assert extract_scoped_qa(lambda p: [], sentence, '另一项目使用加拿大交叉转运点。', '其他.docx', [2, 2], rules) == []
+
+
+def test_wayfair_pickup_carrier_scope_does_not_merge_account_fee_or_next_section():
+    from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
+
+    heading = '多渠道项目支持一件代发和自提（第三方发货账户）。一件代发 vs. 自提。\n如选择自提服务，托运人承担运输责任。'
+    carrier = '如您倾向于使用第三方账户发货，请注意，多渠道项目仅支持使用经 Wayfair 批准的承运商装运。'
+    fee = '选择 Wayfair 以外的发货账户将产生额外费用。'
+    broad = {'q': '使用第三方账户发货时，对承运商有什么要求？',
+             'a': '仅支持使用经 Wayfair 批准的承运商装运。【条件】-【依据】仅支持使用经 Wayfair 批准的承运商装运。'}
+    rows = extract_scoped_qa(lambda p: [broad], carrier + fee, heading,
+                             '多渠道项目政策.docx', [2, 2], wayfair_document_rules('wayfair'))
+    assert len(rows) == 2 and all(row['q'] != broad['q'] for row in rows)
+    assert {r['source_quote'] for r in rows} == {carrier, fee}
+    for row in rows:
+        assert set(row['scenario_tags']) >= {'自提', '多渠道项目', '第三方发货账户'}
+        assert all(x in row['q'] and x in row['a'] for x in ('自提', '多渠道', '第三方发货账户'))
+        assert row['from_page'] == [1, 2]
+    assert rows[0]['synonyms_title'] == ['对承运商的选择有什么要求？']
+    assert rows[1]['synonyms_title'] == ['发货账户涉及哪些费用？']
+    assert extract_scoped_qa(lambda p: [], '\n资格\n' + carrier, heading,
+                             '多渠道项目政策.docx', [2, 2], wayfair_document_rules('wayfair')) == []
+
+
+def test_wayfair_placeholder_evidence_and_headings_trigger_source_retry():
+    from kdb.mining.common.generation.document_scope import check_evidence, extract_scoped_qa, wayfair_document_rules
+
+    source = '1. 2. 3. 10. （12） 十二、 III. 第十项 - — / N/A 原文未提及 标号 允。实际说明写明可在后台下载装运标签。'
+    q = '如何下载装运标签？'
+    quote = '可在后台下载装运标签。'
+    bad = [{'q': q, 'a': f'{quote}【条件】-【依据】{value}'} for value in
+           ['-', '—', '/', '1.', '2.', '3.', '10.', '（12）', '十二、', 'III.', '第十项', 'N/A', '原文未提及', '允']]
+    good = {'q': q, 'a': f'{quote}【条件】-【依据】{quote}', 'from_file_name': '手册', 'from_page': [1, 1]}
+    bad.extend([dict(good, q='解决方案'), dict(good, q='步骤\n问题：解决方案'),
+                dict(good, q='为什么未收到订单？\n解决方案：需要下载标签吗？'),
+                dict(good, q='How do I get labels?\nSolutions: What about returns?')])
+    assert check_evidence(bad, source) == ([], bad)
+    calls = []
+    def repair(prompt):
+        calls.append(prompt)
+        return [bad[0]] if len(calls) == 1 else [good]
+    rows = extract_scoped_qa(repair, source, '', '手册', [1, 1], wayfair_document_rules('wayfair'))
+    assert len(rows) == 1 and rows[0]['source_quote'] == quote
+    assert '只修复' in calls[1]
+
+
+def test_wayfair_alias_verification_keeps_roles_polarity_definition_and_original_clause():
+    from kdb.mining.common.generation.document_scenarios import annotate_scenarios, load_scenario_catalog
+
+    examples = [
+        ('在什么情况下，供应商无法控制客诉解决方案的结果？', '', '供应商什么时候可以控制客诉解决方案的结果？',
+         '在哪些情况下，供应商无法控制客诉解决方案的结果？'),
+        ('账户经理会提供什么信息来帮助供应商规划配件库存？', '', '供应商如何规划配件库存？',
+         '账户经理会提供哪些信息来帮助供应商规划配件库存？'),
+        ('补发配件的定义是什么？', '补发配件', '定义是什么？', '什么算补发配件？'),
+        ('供应商如何确保补发配件成功运输至加拿大交叉转运点？', '补发配件|加拿大|加拿大交叉转运', '供应商如何确保成功运输至？',
+         '供应商如何确保配件成功运达？'),
+        ('与补发整件不同，补发配件采购订单提供哪些国际运输选项？', '补发配件|补发整件', '与不同，采购订单提供哪些国际运输选项？',
+         '配件采购订单提供哪些国际运输选项？'),
+        ('非定制 SKU 的补发配件请求，供应商可将订单的补货时间延长多久？', '补发配件', '',
+         '供应商可将订单的补货时间延长多久？'),
+        ('“补发配件设置 (Replacement Part Settings)”工具有什么用途？', '补发配件', '配件设置工具有什么用途？',
+         '“补发配件设置 (Replacement Part Settings)”工具有哪些用途？'),
+    ]
+    for question, labels, alias, expected in examples:
+        row = dict(q=question, a=question, source_quote=question, from_file_name='手册', from_page=[1, 1],
+                   _scenario_markers={'场景': labels or '-', '焦点': '', '短问': alias})
+        annotate_scenarios([row], load_scenario_catalog(), lambda _: [])
+        assert row['synonyms_title'] == [expected] and row['scope_free_question_verified'] is True
+
+
+def test_wayfair_unverified_free_rewrite_never_receives_verified_flag():
+    from kdb.mining.common.generation.document_scenarios import annotate_scenarios
+
+    q = '谁来核对出库记录？'
+    for alias, should_pass in [('谁来核对出库记录呢？', True), ('出库记录有什么作用？', False)]:
+        row = dict(q=q, a='由仓库核对出库记录。', source_quote='由仓库核对出库记录。', from_file_name='手册',
+                   from_page=[1, 1], _scenario_markers={'场景': '-', '焦点': '出库记录', '短问': alias})
+        annotate_scenarios([row], {}, lambda _: [])
+        assert row.get('scope_free_question_verified', False) is should_pass
+        assert row['synonyms_title'] == ([alias] if should_pass else [])

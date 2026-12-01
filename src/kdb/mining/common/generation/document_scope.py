@@ -29,6 +29,8 @@ SHIPPING_SCOPES = (
      ('加拿大', '补发配件', '交叉转运'), '加拿大补发配件经交叉转运履约时', '运费如何结算'),
     ('在处理 Wayfair 小型包裹时', ('第三方计费账户', '费率'),
      ('FedEx', '小型包裹'), '通过 FedEx 处理 Wayfair 小型包裹时', '装运应记入哪个计费账户'),
+    ('如选择自提服务', ('多渠道项目', '批准的承运商'),
+     ('多渠道', '自提', '第三方'), '多渠道项目自提使用第三方发货账户时', '对承运商的选择有什么要求'),
     ('如选择自提服务', ('以外的发货账户', '费用'),
      ('多渠道', '自提', '第三方'), '多渠道自提使用第三方发货账户时', '发货账户涉及哪些费用'),
 )
@@ -45,12 +47,51 @@ def scoped_clauses(body, previous):
             if not all(_compact(word) in compact for word in anchors):
                 continue
             preceding = body[max(0, sentence.start() - 900):sentence.start()]
-            nearby = _compact((previous + '\n' + preceding)[-900:] + quote)
+            excerpt = (previous + '\n' + preceding)[-900:] + quote
+            nearby = _compact(excerpt)
             start = nearby.rfind(_compact(heading))
             if start >= 0 and all(_compact(term) in nearby[start:] for term in terms):
+                # Do not inherit pickup rules across the next HCA-2975 heading.
+                # A carrier approval requirement and any fee for choosing a
+                # shipping account are separate sentences and separate questions.
+                section = excerpt.rsplit(heading, 1)[-1]
+                if heading == '如选择自提服务' and re.search(r'(?m)^\s*资格\s*$', section):
+                    continue
+                if heading == '如选择自提服务':
+                    if '批准的承运商' in anchors and '第三方账户发货' not in compact:
+                        continue
+                    if re.search(r'自提[（(]第三方发货账户[）)]', nearby):
+                        terms = (*terms, '第三方发货账户')
+                if heading == '加拿大的补发配件履约服务如何开展' and '加拿大交叉转运' in nearby[start:]:
+                    terms = (*terms, '加拿大交叉转运')
+                    scope = '加拿大补发配件订单经加拿大交叉转运点履约时'
                 from_previous = _compact(heading) not in _compact(preceding + quote)
                 found.append((quote, anchors, terms, scope, topic, from_previous))
     return found
+
+
+def _usable_quote(proof):
+    if sum(ch.isalpha() for ch in proof) < 2:
+        return False
+    if re.fullmatch(r'[（(〔\[]?(?:第)?(?:[一二三四五六七八九十百千零〇两]+|[ivxlcdm]+|[0-9.]+)'
+                    r'(?:章|节|条|项|款)?[.．。、:：）)〕\]]*', proof, re.I):
+        return False
+    wording = ''.join(ch for ch in proof if ch.isalnum())
+    return wording not in {'无依据', '无相关依据', '无原文依据', '无原文', '暂无', '未提供', '无相关内容',
+                           '未提及', '原文未提及', '文中未说明', '未提供原文', '无相关直接证据', '未找到', '未找到依据', '未找到原文依据',
+                           'na', 'none', 'null', 'noevidence', 'notprovided', 'notavailable'}
+
+
+def _usable_question(question):
+    stripped = question.strip().rstrip('？?')
+    if stripped in {'问题', '答案', '解决方案', '解决办法', 'solution', 'solutions'}:
+        return False
+    if re.search(r'(?mi)^\s*(?:问题|答案|解决方案|question|answer|solutions?)\s*[:：]', question):
+        return False
+    return bool(stripped and (question.endswith(('？', '?'))
+                or re.search(r'什么|如何|怎样|怎么|为何|有何|是否|能否|可否|哪些|哪个|哪种|哪类|哪里|哪儿|谁|多少|多久|几|吗|么'
+                             r'|\b(?:who|what|where|when|which|why|how|is|are|does|do|can|should|must)\b',
+                             stripped, re.I)))
 
 
 def check_evidence(rows, body, previous='', clauses=(), catalog=None):
@@ -65,8 +106,9 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         terms = [] if terms_text.strip() == '-' else [_compact(term) for term in terms_text.split('|')]
         fee_without_scope = not terms and any(word in q or word in a for word in FEE_TERMS)
         required_scopes = []
-        for _, anchors, required, _, _, _ in clauses:
-            if any(all(_compact(word) in field for word in anchors) for field in (a, proof)):
+        for clause, anchors, required, _, _, _ in clauses:
+            carrier_excerpt = '批准的承运商' in anchors and '批准的承运商' in proof and proof in _compact(clause)
+            if carrier_excerpt or any(all(_compact(word) in field for word in anchors) for field in (a, proof)):
                 required_scopes.extend(required)
                 terms.extend(map(_compact, required))
         qualifier, _ = leading_condition(question)
@@ -75,7 +117,7 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         # A conditional question cannot be paired with a standalone answer
         # that silently omits the same supported scope.
         missing_answer_scope = len(leading) != len(answer_labels)
-        if (not terms_text or not q or not a or not proof or proof not in source
+        if (not terms_text or not _usable_question(question) or not a or not _usable_quote(proof) or proof not in source
                 or fee_without_scope or missing_answer_scope or re.search(r'【(?:条件|依据|场景|焦点|短问)】', question)
                 or any(not term or term not in q or term not in a or (term not in source and term not in context)
                        for term in terms)):
@@ -119,7 +161,8 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
     for quote, anchors, terms, scope, topic, from_previous in clauses:
         if any(all(_compact(word) in _compact(row['source_quote']) and _compact(word) in _compact(row['a'])
                    for word in anchors)
-               and any(word in row['q'] for word in FEE_TERMS + ('结算', '账户', '凭单'))
+               and any(word in row['q'] for word in (('承运商',) if '批准的承运商' in anchors
+                                                      else FEE_TERMS + ('结算', '账户', '凭单')))
                and all(_compact(term) in _compact(row['q']) and _compact(term) in _compact(row['a'])
                        for term in terms) for row in accepted):
             continue
