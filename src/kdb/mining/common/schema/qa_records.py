@@ -59,7 +59,7 @@ def trans_qa_to_search_data(qa_data: Dict[str, Any], platform=None, from_type_ex
         source_conditions = qa_data.get('wayfair_source_conditions')
         scope_qualified = qa_data.get('scope_qualified') is True
         aliases = qa_data.get('synonyms_title')
-        if isinstance(aliases, list):
+        if qa_data.get('scope_free_question_verified') is True and isinstance(aliases, list):
             synonyms = [alias.strip() for alias in aliases
                         if isinstance(alias, str) and alias.strip() and alias.strip() != title.strip()][:1]
 

@@ -137,7 +137,7 @@ def test_known_legacy_field_can_be_restored_from_upstream_ext_info():
 def test_wayfair_document_short_question_is_searchable_on_the_source_qa():
     row = {'q': '加拿大配件经转运时，运费如何结算？', 'a': '在该履约场景下从凭单扣回。',
            'source_quote': '从之后的凭单扣款。', 'from_file_name': 'manual.docx', 'from_page': [4, 4],
-           'scenario_tags': ['加拿大', '补发配件'], 'wayfair_source_conditions': ['加拿大', '补发配件'],
+           'scope_free_question_verified': True, 'scenario_tags': ['加拿大', '补发配件'], 'wayfair_source_conditions': ['加拿大', '补发配件'],
            'synonyms_title': ['这笔运费如何结算？']}
     result = trans_qa_to_search_data(row, platform='wayfair')
     assert result['synonyms_title'] == []
@@ -154,5 +154,8 @@ def test_wayfair_document_short_question_is_searchable_on_the_source_qa():
     assert result['ext_info']['scenario_tags'] == row['scenario_tags']
     assert result['ext_info']['source_quote'] == row['source_quote']
     assert result['content'] == row['a']
+    unverified = trans_qa_to_search_data(dict(row, scope_free_question_verified=False), platform='wayfair')
+    assert unverified['indexes'] == [{'text': row['q']}]
+    assert 'scope_free_question' not in unverified['ext_info']
     assert trans_qa_to_search_data(row, platform='other')['synonyms_title'] == []
     assert trans_qa_to_search_data(dict(row, group_name='chat'), platform='wayfair')['synonyms_title'] == []
