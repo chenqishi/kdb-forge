@@ -263,6 +263,7 @@ def _fallback_question(question, selected, preserve=None):
         ('什么操作', '哪些操作'), ('有什么', '有哪些'), ('在哪里', '在哪儿'),
         ('什么时候', '何时'), ('做什么', '做哪些事'), ('哪里', '何处'), ('谁负责', '谁来负责'), ('由谁', '由哪一方'), ('为什么', '为何'), ('谁仍为', '哪一方仍为'),
         (r'\bHow can I\b', 'How do I'), (r'\bWhat are the steps to\b', 'How do I'),
+        ('在何时之前', '在什么时间之前'), ('何时', '什么时候'), ('用于什么$', '有什么用途'), ('什么样的', '哪种'),
     )
     for old, new in replacers:
         match = re.search(old, original, re.I)

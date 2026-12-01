@@ -603,3 +603,16 @@ def test_wayfair_field_report_phone_and_label_questions_keep_the_business_object
     for question, selected, retained in cases:
         short = _fallback_question(question, selected)
         assert short and short != question and all(term in short for term in retained)
+
+
+def test_wayfair_short_question_preserves_deadline_purpose_and_binding_document():
+    from kdb.mining.common.generation.document_scenarios import _fallback_question
+
+    cases = [
+        ('提前发货通知（ASN）应何时传输？', '提前发货通知（ASN）应什么时候传输？'),
+        ('选择“可以取件”日期后，应在何时之前登记订单？', '选择“可以取件”日期后，应在什么时间之前登记订单？'),
+        ('确认仓库位置的下拉菜单用于什么？', '确认仓库位置的下拉菜单有什么用途？'),
+        ('Wayfair 提单政策规定，什么样的提单才具有法律约束力？', 'Wayfair 提单政策规定，哪种提单才具有法律约束力？'),
+    ]
+    for q, expected in cases:
+        assert _fallback_question(q, {}) == expected
