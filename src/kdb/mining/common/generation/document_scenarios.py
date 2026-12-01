@@ -8,13 +8,14 @@ import re
 from kdb.shared.config.paths import resource_path
 
 
-@lru_cache(maxsize=1)
-def load_scenario_catalog():
+@lru_cache(maxsize=2)
+def load_scenario_catalog(dimension_id=None):
     path = resource_path('prompts', 'mining', 'document_qa', 'wayfair_scenarios.json')
     with path.open(encoding='utf-8') as stream:
         dimensions = json.load(stream)['dimensions']
     return {value['label']: (value['label'], *value['aliases'])
-            for dimension in dimensions for value in dimension['values']}
+            for dimension in dimensions if dimension_id is None or dimension['id'] == dimension_id
+            for value in dimension['values']}
 
 
 def matching_scenarios(text, catalog):
@@ -37,7 +38,8 @@ def leading_condition(question, verified_terms=()):
     if len(parts) != 2:
         return '', question
     prefix, rest = parts
-    if re.search(r'什么情况|什么情形|哪些情况|何种情况', prefix):
+    if (re.search(r'什么情况|什么情形|哪些情况|何种情况', prefix)
+            or re.search(r'^(?:关于|至于)|(?:费用|运费|费率|成本|供货价|附加费|仓储费|取件费)$', prefix)):
         return '', question
     if any(''.join(word.split()).casefold() in ''.join(prefix.split()).casefold() for word in verified_terms):
         return prefix, rest.strip()
@@ -49,7 +51,7 @@ def leading_condition(question, verified_terms=()):
 
 
 _FILLERS = re.compile(r'应该|应当|需要|必须|可以|能够|仍需|有什么|哪些|哪种|哪个|哪类|什么|如何|怎样|怎么|怎么做'
-                      r'|怎么回事|是不是|是否|有没有|满足|符合|遵守|注意|适用|提供|处理|进行|情况|服务|项目|规定|条件'
+                      r'|怎么回事|是不是|是否|有没有|满足|符合|遵守|遵循|注意|适用|提供|处理|进行|情况|服务|项目|规定|条件|准则|原则|规则|标准|事项'
                       r'|替代选择|其他选择|选择|方式|事情|问题|方面|要求|流程|操作|情况|\b(?:what|is|are|the|how|can|should|do|I|it|this)\b'
                       r'|[这那该其要应当能会的呢吗吗是有在为请问我和或及到从对则，,、？? ]', re.I)
 
@@ -136,6 +138,8 @@ def _without_scenarios(question, selected):
             if not head:
                 pattern += r'(?:\s*的)?'
             text = re.sub(pattern, head[1] if head else '', text, flags=re.I)
+    if not re.match(r'^[和与、]', question):
+        text = re.sub(r'^[和与、]\s*', '', text)
     text = re.sub(r'在\s*(?:Wayfair\s*)?(?:包裹)?运输政策下[，,]?', '', text)
     text = re.sub(r'Wayfair\s+(?=(项目|活动|账户|运输政策))', '', text)
     text = re.sub(r'\s*[（(]\s*[）)]', '', text)
@@ -143,7 +147,9 @@ def _without_scenarios(question, selected):
     text = re.sub(r'(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])', '', text)
     text = re.sub(r'^的|(?<=[，,])的', '', text)
     text = re.sub(r'(?:通过|经由|针对|使用|参与|涉及)\s*(?:时)?[，,]\s*', '', text)
-    if re.search(r'(?:涉及|参与|使用|由|通过|为|的|从|在|属于|设置|是否|费率为)$', text):
+    if text.endswith('的') and not re.search(r'何|哪|谁|怎么|怎样|多久|多少|什么', text):
+        return ''
+    if re.search(r'(?:涉及|参与|使用|由|通过|为|从|在|属于|设置|是否|费率为)$', text):
         return ''
     return text
 
@@ -196,10 +202,33 @@ def _fallback_question(question, selected, preserve=None):
     reduced = _short_question(question, original, original, selected, preserve)
     if reduced:
         return reduced
-    definition = re.fullmatch(r'(.*?)(?:的定义)?是什么', original)
-    if definition:
-        topic = definition[1]
-        candidate = _short_question(question, '什么算' + topic, topic, selected, preserve)
+    eligibility = re.fullmatch(r'(.*?)谁有资格(.+)', original)
+    if eligibility:
+        candidate = _short_question(question, eligibility[1] + '谁符合' + eligibility[2] + '的条件',
+                                    eligibility[2], selected, preserve)
+        if candidate:
+            return candidate
+    forward_definition = re.fullmatch(r'什么是(.+)', original)
+    if forward_definition:
+        subject = forward_definition[1]
+        candidate = _short_question(question, subject + '是指什么', subject, selected, preserve)
+        if candidate:
+            return candidate
+    if original.endswith('是什么'):
+        topic = original[:-3]
+        explicit_definition = topic.endswith('的定义')
+        subject = topic.removesuffix('的定义')
+        known_name = any(subject.casefold() == term.casefold()
+                         for aliases in load_scenario_catalog().values() for term in aliases)
+        if explicit_definition or known_name:
+            wording = '什么算' + subject
+        elif topic.endswith(('地点', '地址', '位置')):
+            wording = topic + '在哪里'
+        elif topic.endswith(('条件', '影响', '要求', '好处', '措施')):
+            wording = topic + '有哪些'
+        else:
+            wording = topic + '具体是什么'
+        candidate = _short_question(question, wording, subject, selected, preserve)
         if candidate:
             return candidate
     awkward = re.fullmatch(r'(.+?)(?:应|要)注意什么关于(.+)', original)
@@ -208,6 +237,8 @@ def _fallback_question(question, selected, preserve=None):
         if candidate:
             return candidate
     replacers = (
+        ('受什么影响', '受哪些因素影响'), ('产生什么影响', '会带来哪些影响'), ('采取什么措施', '采取哪些措施'),
+        ('何种', '哪种'), ('多少天', '几天'), ('多长时间', '多久'), ('取决于什么', '由什么决定'), ('有何', '有哪些'), ('何处', '哪里'), ('需要注意什么', '有哪些注意事项'),
         ('在什么情况下', '在哪些情况下'), ('什么情况下', '在什么情形下'), ('哪项', '哪一项'), ('多久', '多长时间'),
         ('基于什么确定', '根据什么来确定'), ('怎样的变化', '哪些变化'), ('需要多长时间', '要多久'), ('提供什么信息', '提供哪些信息'), ('承担什么成本', '承担哪些成本'), ('是什么', '是指什么'), ('怎么办', '怎样处理'), ('如何', '怎样'), ('怎样', '如何'), ('怎么', '如何'),
         ('是否', '是不是'), ('有哪些', '有什么'), ('哪些类型', '哪几类'), ('哪些规定', '什么规定'), ('哪些', '哪些具体'), ('哪个', '哪一个'), ('哪类', '哪种'),
@@ -226,6 +257,19 @@ def _fallback_question(question, selected, preserve=None):
                 if candidate:
                     return candidate
     return ''
+
+
+def _preserved_focus(row, selected, catalog):
+    preserve = {} if selected else matching_scenarios(row['q'], catalog)
+    _, main = leading_condition(row['q'], row['wayfair_source_conditions'])
+    fees = matching_scenarios(main, load_scenario_catalog('cost_item'))
+    preserve.update(fees)
+    if '费率' in main:
+        preserve['费率'] = ('费率',)
+    for term in row['wayfair_source_conditions']:
+        if term in main and matching_scenarios(term, fees):
+            preserve[term] = (term,)
+    return preserve
 
 
 def annotate_scenarios(rows, catalog, request_rows):
@@ -250,7 +294,11 @@ def annotate_scenarios(rows, catalog, request_rows):
         # is the subject. Retain it verbatim, even if it contains a catalog term.
         scope_text = re.sub(r'“[^”]+”(?=工具|功能|页面|选项|栏目|系统)|符合[^，,？?]{1,18}资格', '', row['q'])
         candidates = matching_scenarios(scope_text, candidates)
-        prefix, _ = leading_condition(row['q'], terms)
+        prefix, main_clause = leading_condition(row['q'], terms)
+        # A fee item being priced or compared is the object of the question;
+        # geography, account and fulfilment can still limit that same fee.
+        for fee in matching_scenarios(main_clause, load_scenario_catalog('cost_item')):
+            candidates.pop(fee, None)
         certain = matching_scenarios(prefix + '|' + '|'.join(required), candidates)
         for path in re.finditer(r'(?:发往|运往|发货至|交付至|运输至|从)\s*([^，,？?]{1,16}?)(?=的|客户|境内|仓库|交叉转运点)', row['q']):
             certain.update(matching_scenarios(path[1], candidates))
@@ -265,8 +313,10 @@ def annotate_scenarios(rows, catalog, request_rows):
             # (e.g. a country-specific definition of "eligible products").
             topic = row['q'].strip('？?')
             topic = re.sub(r'^什么(?:是|算|叫)|(?:的定义(?:是什么)?|是指什么|是什么)$', '', topic).strip()
+            quoted = re.fullmatch(r'[“「‘\"](.+?)[”」’\"](?:服务|项目|模式|工具|功能)?', topic)
+            subject = quoted[1] if quoted else topic
             for label, aliases in list(candidates.items()):
-                if any(topic.casefold() == term.casefold() for term in aliases):
+                if any(subject.casefold() in (term.casefold(), term.casefold() + '服务') for term in aliases):
                     candidates.pop(label)
                     certain.pop(label, None)
         if prefix or required or (terms and (not is_definition or certain)):
@@ -279,7 +329,9 @@ def annotate_scenarios(rows, catalog, request_rows):
                 for modifier in re.findall(r'(?:^|[，,])([^，,]+?)的', row['q']):
                     if ''.join(modifier.split()).casefold() == term.casefold():
                         unmapped[modifier] = (modifier,)
-        if terms and prefix and any(''.join(term.split()).casefold() in ''.join(prefix.split()).casefold() for term in terms):
+        if (prefix and _has_subject(main_clause)
+                and any(not matching_scenarios(term, candidates)
+                        and ''.join(term.split()).casefold() in ''.join(prefix.split()).casefold() for term in terms)):
             # Keep the verified original wording including spaces in SKU codes.
             unmapped[prefix] = (prefix,)
         pending.append((row, candidates, certain, markers, unmapped))
@@ -299,7 +351,7 @@ def annotate_scenarios(rows, catalog, request_rows):
         # A generic synonym keeps its topic, including any named product,
         # workflow or project. Only a genuinely scoped alias can drop it.
         mentioned = matching_scenarios(row['q'], catalog)
-        preserve = {} if selected else mentioned
+        preserve = _preserved_focus(row, selected, catalog)
         alias = metadata.get('短问', '')
         derived = _fallback_question(row['q'], selected, preserve)
         if derived and _same_intent(row['q'], derived, selected, source_derived=True):
@@ -349,7 +401,7 @@ def annotate_scenarios(rows, catalog, request_rows):
                 apply(row, candidates, certain, metadata, unmapped)
             if not row['synonyms_title']:
                 selected = {**unmapped, **{key: candidates[key] for key in row['scenario_tags']}}
-                short = _fallback_question(row['q'], selected, {} if selected else matching_scenarios(row['q'], catalog))
+                short = _fallback_question(row['q'], selected, _preserved_focus(row, selected, catalog))
                 if short and _same_intent(row['q'], short, selected, source_derived=True):
                     row['synonyms_title'] = [short]
                     row['scope_free_question_verified'] = True

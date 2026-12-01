@@ -1,5 +1,5 @@
 {
-  "contract_count": 956,
+  "contract_count": 958,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -731,6 +731,15 @@
       ]
     },
     {
+      "source_file": "src/kdb/mining/common/generation/document_headings.py",
+      "contracts": [
+        {
+          "symbol": "package_policy_scope",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_headings.package_policy_scope.md"
+        }
+      ]
+    },
+    {
       "source_file": "src/kdb/mining/common/generation/document_scenarios.py",
       "contracts": [
         {
@@ -740,6 +749,10 @@
         {
           "symbol": "_has_subject",
           "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._has_subject.md"
+        },
+        {
+          "symbol": "_preserved_focus",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._preserved_focus.md"
         },
         {
           "symbol": "_same_intent",

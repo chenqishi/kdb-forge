@@ -83,7 +83,7 @@
 | 能力 | 职责 | 主要实现与边界 |
 |---|---|---|
 | 任务管理 | 提交、排队、资源计数、SQL 状态、进程控制、估算与任务报表 | [tasks](../src/kdb/mining/tasks/)；调度来源管道及[知识去重任务](../src/kdb/mining/tasks/deduplication.py)，去重处理经检索桥复用检索域 |
-| 文档挖掘 | 文档 QA、QA/段落以及 Excel 上传处理 | [document](../src/kdb/mining/document/)；控制器在 `pipelines`，阶段与执行在 `workflows`。Wayfair 文档的[抽取及原文校验](../src/kdb/mining/common/generation/document_scope.py)在生成阶段执行，按[文档场景词表](../resources/prompts/mining/document_qa/wayfair_scenarios.json)标注有来源支持的适用条件，文档去重与质量分组共用[场景比较](../src/kdb/shared/similarity/document_scope.py) |
+| 文档挖掘 | 文档 QA、QA/段落以及 Excel 上传处理 | [document](../src/kdb/mining/document/)；控制器在 `pipelines`，阶段与执行在 `workflows`。Wayfair 文档的[抽取及原文校验](../src/kdb/mining/common/generation/document_scope.py)在生成阶段执行，按[文档场景词表](../resources/prompts/mining/document_qa/wayfair_scenarios.json)标注有来源支持的适用条件，并按[运输政策小节](../src/kdb/mining/common/generation/document_headings.py)确定引文适用的包裹类型。文档去重与质量分组共用[场景比较](../src/kdb/shared/similarity/document_scope.py) |
 | 网页挖掘 | 网页抓取、内容处理及 QA/段落生成 | [web](../src/kdb/mining/web/)；保留网页专属抓取及调度规则 |
 | 对话挖掘 | 对话读取、清洗、身份处理、抽取、质量处理、问题复盘及报表 | [chat](../src/kdb/mining/chat/)；对话专属数据和 Prompt 选择归本域 |
 | 挖掘公共能力 | 跨来源使用的质量、批内去重、schema 转换、解析切分、翻译、生成与运行辅助 | [common](../src/kdb/mining/common/)；[quality](../src/kdb/mining/common/quality/)、[deduplication](../src/kdb/mining/common/deduplication/)、[schema](../src/kdb/mining/common/schema/)各自负责其处理步骤；[llm](../src/kdb/mining/common/llm/)承接共用 Prompt 加载、模型调用与输出清理 |

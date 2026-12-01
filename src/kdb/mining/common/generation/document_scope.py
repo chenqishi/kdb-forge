@@ -3,6 +3,7 @@
 import logging
 import re
 
+from kdb.mining.common.generation.document_headings import package_policy_scope
 from kdb.mining.common.generation.document_scenarios import (
     annotate_scenarios, leading_condition, load_scenario_catalog, matching_scenarios, split_markers,
 )
@@ -103,9 +104,27 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         answer, metadata = split_markers(row.get('a', ''))
         terms_text, quote = metadata.get('条件', ''), metadata.get('依据', '')
         q, a, proof = map(_compact, (question, answer, quote))
+        if (not terms_text or not _usable_question(question) or not a or not _usable_quote(proof) or proof not in source
+                or re.search(r'【(?:条件|依据|场景|焦点|短问)】', question)):
+            rejected.append(row)
+            continue
         terms = [] if terms_text.strip() == '-' else [_compact(term) for term in terms_text.split('|')]
         fee_without_scope = not terms and any(word in q or word in a for word in FEE_TERMS)
         required_scopes = []
+        package = package_policy_scope(quote, body, previous)
+        if package:
+            other = '大型包裹' if package == '小型包裹' else '小型包裹'
+            if other not in proof and (other in q or other in a):
+                rejected.append(row)
+                continue
+            if package not in q:
+                question = f'按{package}运输政策，{question}'
+                q = _compact(question)
+            if package not in a:
+                answer = f'按{package}运输政策，{answer}'
+                a = _compact(answer)
+            terms.append(package)
+            required_scopes.append(package)
         for clause, anchors, required, _, _, _ in clauses:
             carrier_excerpt = '批准的承运商' in anchors and '批准的承运商' in proof and proof in _compact(clause)
             if carrier_excerpt or any(all(_compact(word) in field for word in anchors) for field in (a, proof)):
@@ -117,8 +136,7 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         # A conditional question cannot be paired with a standalone answer
         # that silently omits the same supported scope.
         missing_answer_scope = len(leading) != len(answer_labels)
-        if (not terms_text or not _usable_question(question) or not a or not _usable_quote(proof) or proof not in source
-                or fee_without_scope or missing_answer_scope or re.search(r'【(?:条件|依据|场景|焦点|短问)】', question)
+        if (fee_without_scope or missing_answer_scope
                 or any(not term or term not in q or term not in a or (term not in source and term not in context)
                        for term in terms)):
             rejected.append(row)
@@ -128,10 +146,11 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         # different account, country or section.
         position = body.find(quote)
         preceding = (previous + '\n' + body[:position])[-900:] if position >= 0 else (context + source[:source.index(proof)])[-900:]
-        item = dict(row, a=answer, source_quote=quote, _source_conditions=terms, _clause_conditions=required_scopes,
+        item = dict(row, q=question, a=answer, source_quote=quote, _source_conditions=terms, _clause_conditions=required_scopes,
                     _scenario_evidence=preceding + '\n' + quote,
                     _scenario_markers={name: metadata[name] for name in ('场景', '焦点', '短问') if name in metadata})
-        if previous and any(term not in source for term in terms):
+        inherited_heading = previous and package and not package_policy_scope(quote, body)
+        if previous and (inherited_heading or any(term not in source for term in terms)):
             start, end = item['from_page']
             item['from_page'] = [max(1, start - 1), end]
         accepted.append(item)

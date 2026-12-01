@@ -453,3 +453,69 @@ def test_wayfair_unverified_free_rewrite_never_receives_verified_flag():
         annotate_scenarios([row], {}, lambda _: [])
         assert row.get('scope_free_question_verified', False) is should_pass
         assert row['synonyms_title'] == ([alias] if should_pass else [])
+
+
+def test_wayfair_generic_question_keeps_business_action_after_removing_scope():
+    from kdb.mining.common.generation.document_scenarios import annotate_scenarios, load_scenario_catalog
+
+    cases = [
+        ('供应商在打包 Wayfair 小型包裹时，应遵循什么准则？', '小型包裹', '应遵循什么准则？', '打包'),
+        ('什么是“一件代发”服务？', '一件代发', '什么是服务？', '“一件代发”'),
+        ('Wayfair 小型包裹发货的仓库有何要求？', '-', '', '仓库'),
+        ('Wayfair 要求所有货物从何处发货？', '-', '', '发货'),
+        ('使用 ShipStation、ProShip 和 Descartes 处理 Wayfair 订单时，需要注意什么？', '-', '', 'ShipStation'),
+        ('对于零售商数量或订单量，多渠道项目有何限制？', '-', '', '订单量'),
+        ('补发配件的资格条件取决于什么？', '-', '', '资格条件'),
+        ('关于补发配件的工单有何注意事项？', '-', '', '工单'),
+        ('Wayfair Cranbury CAXD 的地址是什么？', '-', '', '地址在哪里'),
+        ('这项政策的总体影响是什么？', '-', '', '总体影响有哪些'),
+    ]
+    for question, labels, weak, must_keep in cases:
+        row = dict(q=question, a=question, source_quote=question, from_page=[1, 1], from_file_name='手册',
+                   _source_conditions=['小型包裹'] if labels == '小型包裹' else [],
+                   _scenario_markers={'场景': labels, '短问': weak, '焦点': '准则'})
+        annotate_scenarios([row], load_scenario_catalog(), lambda _: [])
+        assert row['scope_free_question_verified']
+        alias, = row['synonyms_title']
+        assert must_keep in alias and alias != question
+        if labels == '小型包裹':
+            assert '小型包裹' not in alias
+
+
+def test_wayfair_policy_heading_restores_both_formal_fields_and_leaves_source_quote_unchanged():
+    from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
+
+    sentence = '未经授权，请勿为任何货件投保或申报价值。'
+    heading = '如何使用 FedEx 处理小型包裹：\n小型包裹运输政策\n在处理 Wayfair 小型包裹时：\n●\n'
+    q = 'Wayfair 是否允许供应商为货件投保或申报价值？'
+    item = {'q': q, 'a': sentence + '【条件】-【依据】' + sentence + '【场景】-【焦点】货件【短问】货件可以投保吗？',
+            'from_file_name': '订单管理.docx', 'from_page': [2, 2]}
+    rows = extract_scoped_qa(lambda _: [item], sentence, heading, '订单管理.docx', [2, 2],
+                             wayfair_document_rules('wayfair'))
+    row, = rows
+    assert row['q'].startswith('按小型包裹运输政策') and row['a'].startswith('按小型包裹运输政策')
+    assert row['source_quote'] == sentence and row['from_page'] == [1, 2]
+    assert row['scenario_tags'] == ['小型包裹'] and row['scope_free_question_verified']
+    row, = extract_scoped_qa(lambda _: [item], '物流服务商账户设置\n' + sentence, heading, '订单管理.docx',
+                             [2, 2], wayfair_document_rules('wayfair'))
+    assert '小型包裹' not in row['q'] and row['source_quote'] == sentence
+
+
+def test_wayfair_fee_asked_about_remains_in_short_question():
+    from kdb.mining.common.generation.document_scenarios import annotate_scenarios, load_scenario_catalog
+
+    cases = [
+        ('美国和加拿大多渠道装运的旺季附加费是如何收取的？', '美国|加拿大|多渠道项目|附加费', '旺季附加费', '附加费'),
+        ('美国燃油附加费的计算参考什么？', '美国|附加费', '燃油附加费', '附加费'),
+        ('加拿大订单的取件费由谁承担？', '加拿大|取件费', '取件费', '取件费'),
+        ('一件代发旺季附加费是否享受阶梯折扣？', '一件代发|附加费', '旺季附加费', '附加费'),
+        ('关于全球需签名服务的费率，适用哪些币种和计费单位？', '-', '需签名服务的费率', None),
+    ]
+    for q, tags, focus, protected in cases:
+        row = dict(q=q, a=q, source_quote=q, from_page=[1, 1], from_file_name='手册',
+                   _source_conditions=['全球', '需签名服务'] if tags == '-' else [],
+                   _scenario_markers={'场景': tags, '短问': '', '焦点': ''})
+        annotate_scenarios([row], load_scenario_catalog(), lambda _: [])
+        short, = row['synonyms_title']
+        assert row['scope_free_question_verified'] and focus in short
+        assert protected not in row['scenario_tags']
