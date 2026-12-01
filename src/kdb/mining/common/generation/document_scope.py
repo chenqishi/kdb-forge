@@ -3,6 +3,7 @@
 import logging
 import re
 
+from kdb.mining.common.generation.document_responsibilities import responsibility_rows
 from kdb.mining.common.generation.document_headings import package_policy_scope, package_question_scope
 from kdb.mining.common.generation.document_scenarios import (
     annotate_scenarios, leading_condition, load_scenario_catalog, matching_scenarios, split_markers,
@@ -118,6 +119,22 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
                 or re.search(r'【(?:条件|依据|场景|焦点|短问)】', question)):
             rejected.append(row)
             continue
+        # A closing acknowledgement supplies no standalone business rule. An
+        # observation about what sellers often do is not a recommendation.
+        if (re.fullmatch(r'(?:没有了?[。！!]?)?以上(?:就是|是)全部(?:内容)?[。！!]*', a)
+                or (re.search(r'建议|应当|必须', q + a) and re.search(r'往往|通常会选择', proof)
+                    and not re.search(r'建议|应当|必须', proof))):
+            rejected.append(row)
+            continue
+        amounts = re.findall(r'[$￥£€]\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:美元|元|英镑|欧元)', a)
+        if amounts:
+            before = source[max(0, source.index(proof) - 450):source.index(proof)]
+            example = re.search(r'(?:示例(?:如下)?|例如|假设)[^？?]*$', before)
+            if example and any(amount in example[0] for amount in amounts) and (
+                            not re.search(r'示例|例子|例如|假设', q)
+                            or not re.search(r'示例|例子|例如|假设', a)):
+                rejected.append(row)
+                continue
         terms = [] if terms_text.strip() == '-' else [_compact(term) for term in terms_text.split('|')]
         fee_without_scope = not terms and any(word in q or word in a for word in FEE_TERMS)
         required_scopes = []
@@ -178,7 +195,7 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
     return accepted, rejected
 
 
-def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
+def extract_scoped_qa(request_rows, body, previous, filename, pages, rules, data_json=None):
     """Run the source check, and re-extract a missing high-risk claim in isolation."""
     source = body.removeprefix(IMAGE_PLACEHOLDER_GUIDE)
     clauses = scoped_clauses(source, previous)
@@ -213,6 +230,13 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
                          'from_file_name': filename, 'from_page': citation_pages, 'source_quote': quote,
                          '_source_conditions': list(terms), '_clause_conditions': list(terms),
                          '_scenario_markers': {'场景': '-', '焦点': topic, '短问': topic + '？'}})
+    if data_json:
+        for page in range(pages[0], pages[1] + 1):
+            page_text = '\n'.join(item.get('text_content') or '' for item in data_json.get(str(page), [])
+                                  if item.get('type') == 'text')
+            candidates = responsibility_rows(page_text, filename, page, accepted)
+            verified, _ = check_evidence(candidates, page_text, catalog=present)
+            accepted.extend(verified)
     if rows and not accepted:
         logging.warning('Wayfair 文档页组未产出有据问答 file=%s pages=%s 首轮候选=%s',
                         filename, pages, [r['q'][:100] for r in rows[:8]])

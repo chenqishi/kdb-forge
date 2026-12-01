@@ -616,3 +616,59 @@ def test_wayfair_short_question_preserves_deadline_purpose_and_binding_document(
     ]
     for q, expected in cases:
         assert _fallback_question(q, {}) == expected
+
+
+def test_wayfair_price_and_delivery_roles_are_independent_and_page_grounded(monkeypatch):
+    from kdb.mining.common.generation import document_scope
+
+    pages = {
+        '1': [{'type': 'text', 'text_content': '基础成本（也称为供货价 (ABC)）。\n'
+               '平台与合作伙伴采用的是寄售模式。您需要向平台设定一个基础成本。基础成本是指采购的单价。'
+               '随后，收货方将承担运输费用（包括送至门店），并设定网站上的零售价格。'
+               '运作示例如下：假设商品报价为 $100。收货方承担从北方仓库到客户的运输费用。'}],
+        '2': [{'type': 'text', 'text_content': '成本构成：供应商考虑入仓费用和利润。'}],
+    }
+    rules = document_scope.wayfair_document_rules('wayfair')
+    body = '\n'.join(rows[0]['text_content'] for rows in pages.values())
+    monkeypatch.setattr(document_scope, 'annotate_scenarios', lambda *args: None)
+    rows = document_scope.extract_scoped_qa(lambda prompt: [], body, '', '新项目.docx', [1, 2], rules, pages)
+    assert len(rows) == 5
+    assert all(r['from_page'] == [1, 1] and r['source_quote'] in pages['1'][0]['text_content'] for r in rows)
+    setter, definition, payer, retail, route = rows
+    assert '合作伙伴' in setter['a'] and 'ABC' in setter['q'] and 'ABC' in setter['source_quote']
+    assert '采购的单价' in definition['a']
+    assert '收货方' in payer['a'] and '送至门店' in payer['q'] and '零售价格' not in payer['a']
+    assert '零售价格' in retail['q'] and '运输费用' not in retail['a']
+    assert '示例' in route['q'] and '北方仓库到客户' in route['a'] and '$100' not in route['a']
+    assert all('收货方' not in r['q'] for r in rows)
+
+
+def test_wayfair_price_source_fallback_preserves_ambiguity_and_section_boundaries():
+    from kdb.mining.common.generation.document_responsibilities import responsibility_rows
+    unsupported = ('合作伙伴与商家采用的是寄售模式。商家可能承担运输费用。商家不承担运输费用。'
+                   '仓储费用如何收取？货主承担运输费用。')
+    assert responsibility_rows(unsupported, '政策.docx', 1, []) == []
+    assert responsibility_rows('商家承担货运费用。', '政策.docx', 2, []) == []
+    delegated = ('双方采用寄售模式。平台负责通知供应商支付运输费用。'
+                 '平台负责协调运输，并让供应商承担运输费用。')
+    assert responsibility_rows(delegated, '政策.docx', 1, []) == []
+    quote = '收货方承担维修费用。'
+    covered = [{'q': '在代理模式下，维修费用由谁承担？', 'a': '在代理模式下，由收货方承担。',
+                'source_quote': quote}]
+    assert not responsibility_rows('双方采用代理模式。' + quote, '政策.docx', 1, covered)
+
+def test_wayfair_role_page_keeps_example_amounts_and_observations_in_scope():
+    from kdb.mining.common.generation.document_scope import check_evidence
+    source = ('定价示例如下：假设商品报价 $30。采购方按协议支付 $30。'
+              '我们发现，这些商家往往会选择降价。没有了。以上就是全部内容！')
+    def row(q, a, quote):
+        return {'q': q, 'a': f'{a}【条件】-【依据】{quote}', 'from_page':[1, 1]}
+    rows = [
+        row('采购方会支付多少？', '采购方按协议支付 $30。', '采购方按协议支付 $30。'),
+        row('定价示例中采购方会支付多少？', '示例中采购方按协议支付 $30。', '采购方按协议支付 $30。'),
+        row('对商家有什么建议？', '这些商家往往会选择降价。', '我们发现，这些商家往往会选择降价。'),
+        row('还要注意哪些其他事项？', '没有了。以上就是全部内容！', '没有了。以上就是全部内容！'),
+    ]
+    accepted, rejected = check_evidence(rows, source)
+    assert [r['q'] for r in accepted] == [rows[1]['q']]
+    assert len(rejected) == 3

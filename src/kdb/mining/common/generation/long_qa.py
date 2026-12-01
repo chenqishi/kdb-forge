@@ -233,7 +233,7 @@ def clear_pdf_json_content_local(pdf_json_file, output_file, business_context, f
                                          add_image_context=use_image_content, image_placeholder_map=image_placeholder_map)
             previous = merge_segment_content(data_json, {'pages': [pages[0] - 1, pages[0] - 1]})[-1500:]
             json_list.extend(extract_scoped_qa(lambda text: request_rows(text, pages), body, previous,
-                                               from_file_name, pages, document_rules))
+                                               from_file_name, pages, document_rules, data_json))
     else:
         pages = [1, last_page]
         body = merge_segment_content(data_json, {'pages': pages}, use_image_content=use_image_content,
@@ -463,7 +463,7 @@ def extract_from_pages(cleaner, body, data_json, filename, pages, rules):
     if pages[0] > 1:
         page = pages[0] - 1
         previous = merge_segment_content(data_json, {'pages': [page, page]})[-1500:]
-    return extract_scoped_qa(request_rows, body, previous, filename, pages, rules)
+    return extract_scoped_qa(request_rows, body, previous, filename, pages, rules, data_json)
 
 
 def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtract, from_file_name,
