@@ -1,5 +1,5 @@
 {
-  "contract_count": 958,
+  "contract_count": 962,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -736,6 +736,10 @@
         {
           "symbol": "package_policy_scope",
           "schema_file": "function_schema/kdb.mining.common.generation.document_headings.package_policy_scope.md"
+        },
+        {
+          "symbol": "package_question_scope",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_headings.package_question_scope.md"
         }
       ]
     },
@@ -745,6 +749,10 @@
         {
           "symbol": "_fallback_question",
           "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._fallback_question.md"
+        },
+        {
+          "symbol": "_has_operational_focus",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._has_operational_focus.md"
         },
         {
           "symbol": "_has_subject",
@@ -794,6 +802,10 @@
         {
           "symbol": "_compact",
           "schema_file": "function_schema/kdb.mining.common.generation.document_scope._compact.md"
+        },
+        {
+          "symbol": "_supported_answer",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scope._supported_answer.md"
         },
         {
           "symbol": "_usable_question",
@@ -867,6 +879,10 @@
         {
           "symbol": "split_segment_for_qa",
           "schema_file": "function_schema/kdb.mining.common.generation.long_qa.split_segment_for_qa.md"
+        },
+        {
+          "symbol": "uncovered_page_segments",
+          "schema_file": "function_schema/kdb.mining.common.generation.long_qa.uncovered_page_segments.md"
         }
       ]
     },

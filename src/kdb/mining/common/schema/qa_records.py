@@ -67,9 +67,9 @@ def trans_qa_to_search_data(qa_data: Dict[str, Any], platform=None, from_type_ex
     search_data = {
         'title': title,
         'content': content,  # 答案作为内容
-        # Scope-free wording can retrieve a conditional QA without raising its
-        # final title score or appearing as evidence beside the scoped answer.
-        'synonyms_title': [] if scope_qualified or qa_data.get('scenario_tags') else synonyms,
+        # A generated short form may omit qualifiers even on an apparently general QA.
+        # Use indexes for recall while keeping the complete title for scoring and evidence.
+        'synonyms_title': [],
         'data_type': 'qa',  # QA类型
         'platform': platform,
         'client': client,

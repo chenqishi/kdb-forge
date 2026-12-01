@@ -3,7 +3,7 @@
 import logging
 import re
 
-from kdb.mining.common.generation.document_headings import package_policy_scope
+from kdb.mining.common.generation.document_headings import package_policy_scope, package_question_scope
 from kdb.mining.common.generation.document_scenarios import (
     annotate_scenarios, leading_condition, load_scenario_catalog, matching_scenarios, split_markers,
 )
@@ -95,6 +95,15 @@ def _usable_question(question):
                              stripped, re.I)))
 
 
+def _supported_answer(question, answer):
+    if answer.rstrip().endswith(('：', ':')):
+        return False
+    geometry = r'尺寸|长宽高|长度|宽度|高度|英寸|厘米|长\s*[×x*]\s*宽'
+    mass = r'重量|净重|毛重|计费重|体积重'
+    asks_dimensions = re.search(geometry, question) and not re.search(mass, question)
+    return not (asks_dimensions and re.search(mass, answer) and not re.search(geometry, answer))
+
+
 def check_evidence(rows, body, previous='', clauses=(), catalog=None):
     source = _compact(body.removeprefix(IMAGE_PLACEHOLDER_GUIDE))
     context = _compact(previous)
@@ -104,14 +113,26 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         answer, metadata = split_markers(row.get('a', ''))
         terms_text, quote = metadata.get('条件', ''), metadata.get('依据', '')
         q, a, proof = map(_compact, (question, answer, quote))
-        if (not terms_text or not _usable_question(question) or not a or not _usable_quote(proof) or proof not in source
+        if (not terms_text or not _usable_question(question) or not a or not _supported_answer(question, answer)
+                or not _usable_quote(proof) or proof not in source
                 or re.search(r'【(?:条件|依据|场景|焦点|短问)】', question)):
             rejected.append(row)
             continue
         terms = [] if terms_text.strip() == '-' else [_compact(term) for term in terms_text.split('|')]
         fee_without_scope = not terms and any(word in q or word in a for word in FEE_TERMS)
         required_scopes = []
-        package = package_policy_scope(quote, body, previous)
+        title_scope = package_question_scope(question)
+        heading_scope = package_policy_scope(quote, body, previous) if title_scope is not None else ''
+        package = heading_scope
+        if heading_scope and title_scope and title_scope != heading_scope:
+            rejected.append(row)
+            continue
+        if title_scope and title_scope not in a and not heading_scope:
+            other = '大型包裹' if title_scope == '小型包裹' else '小型包裹'
+            if title_scope not in proof or other in proof:
+                rejected.append(row)
+                continue
+            package = title_scope
         if package:
             other = '大型包裹' if package == '小型包裹' else '小型包裹'
             if other not in proof and (other in q or other in a):
@@ -149,7 +170,7 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         item = dict(row, q=question, a=answer, source_quote=quote, _source_conditions=terms, _clause_conditions=required_scopes,
                     _scenario_evidence=preceding + '\n' + quote,
                     _scenario_markers={name: metadata[name] for name in ('场景', '焦点', '短问') if name in metadata})
-        inherited_heading = previous and package and not package_policy_scope(quote, body)
+        inherited_heading = previous and heading_scope and not package_policy_scope(quote, body)
         if previous and (inherited_heading or any(term not in source for term in terms)):
             start, end = item['from_page']
             item['from_page'] = [max(1, start - 1), end]

@@ -131,6 +131,50 @@ def test_clear_pdf_json_content_uses_hard_chunks_and_fallback(tmp_path):
     assert json.loads(output.read_text(encoding="utf-8")) == result
 
 
+def test_wayfair_partial_segmentation_recovers_only_missing_real_pages(tmp_path, monkeypatch, caplog):
+    from kdb.mining.common.generation import long_qa
+
+    # Actual Dify response ranges from the nine-page HCA-3411 regeneration.
+    model_ranges = [(1, 2), (3, 3), (4, 4), (6, 6), (7, 7), (8, 8)]
+    response = '\n'.join(f'文档段落 第{start}页 第{end}页' for start, end in model_ranges)
+    source = tmp_path / 'document.json'
+    source.write_text(json.dumps(_make_pages(9, text_len=350)), encoding='utf-8')
+    processed = []
+
+    def extract(cleaner, body, data, filename, pages, rules):
+        processed.append(tuple(pages))
+        assert f'page {pages[0]} ' in body
+        return []
+
+    monkeypatch.setattr(long_qa, 'extract_from_pages', extract)
+    for client in ('another_client', 'wayfair'):
+        processed.clear()
+        rules = long_qa.wayfair_document_rules(client)
+        long_qa.clear_pdf_json_content(str(source), str(tmp_path / 'qa.json'), DummyDify(response),
+                                       None, '补发配件常见问题__HCA-3411.docx', document_rules=rules)
+        if client == 'wayfair':
+            assert processed == [(1, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 7), (8, 8), (9, 9)]
+            assert 'hard_window=[1, 9] missing=[[5, 5], [9, 9]]' in caplog.text
+        else:
+            assert processed == model_ranges
+            assert '漏页已补入' not in caplog.text
+
+
+def test_missing_segments_skip_absent_pages_and_respect_chunk_and_qa_limits():
+    from kdb.mining.common.generation.long_qa import uncovered_page_segments
+
+    pages = _make_pages(35)
+    del pages['20']
+    hard_chunk = {'pages': [4, 29]}
+    found = [{'pages': [7, 10]}, {'pages': [9, 11]}, {'pages': [12, 14]}]
+    gaps = uncovered_page_segments(pages, hard_chunk, found)
+    assert [s['pages'] for s in gaps] == [[4, 6], [15, 19], [21, 29]]
+    assert uncovered_page_segments(pages, hard_chunk, found + gaps) == []
+    assert [s['pages'] for s in uncovered_page_segments(pages, hard_chunk, [{'pages': [29, 29]}])] == [
+        [4, 13], [14, 19], [21, 28],
+    ]
+
+
 def test_parse_answer_accepts_fullwidth_colon():
     """模型输出的冒号形态不稳定：同一批里既有 `问题:` 也有 `问题：`。
 
@@ -519,3 +563,43 @@ def test_wayfair_fee_asked_about_remains_in_short_question():
         short, = row['synonyms_title']
         assert row['scope_free_question_verified'] and focus in short
         assert protected not in row['scenario_tags']
+
+
+def test_wayfair_answer_must_complete_its_list_and_answer_the_quantity_asked():
+    from kdb.mining.common.generation.document_scope import check_evidence, extract_scoped_qa, wayfair_document_rules
+
+    size = '输入外包装箱所有的尺寸信息。'
+    weight = '使用每个包装箱的产品净重加上包装材料重量，而非体积重量。'
+    opening = '向物流服务商登记您的发货信息时，您需要：'
+    complete = opening + '提供收货地址，并核对运单。'
+    body = size + weight + complete
+
+    def candidate(q, answer, proof):
+        return dict(q=q, a=f'{answer}【条件】-【依据】{proof}', from_file_name='包裹手册.docx', from_page=[2, 2])
+
+    bad = [candidate('输入外包装箱的尺寸信息时应遵循什么原则？', weight, size + weight),
+           candidate('登记发货信息时需要什么？', opening, opening)]
+    repaired = [candidate(bad[0]['q'], size, size), candidate(bad[1]['q'], complete, complete)]
+    valid_weight = candidate('输入外箱重量时如何选择净重或体积重量？', weight, weight)
+    accepted, rejected = check_evidence(bad + [valid_weight], body)
+    assert [item['q'] for item in accepted] == [valid_weight['q']] and rejected == bad
+    def extract(prompt):
+        return repaired if '只修复下列候选问题' in prompt else bad
+    rows = extract_scoped_qa(extract, body, '', '包裹手册.docx', [2, 2], wayfair_document_rules('wayfair'))
+    assert [r['source_quote'] for r in rows] == [size, complete]
+
+
+def test_wayfair_field_report_phone_and_label_questions_keep_the_business_object():
+    from kdb.mining.common.generation.document_scenarios import _fallback_question
+
+    cases = [
+        ('发货信息中务必包含什么信息？', {}, ('务必', '发货信息', '包含哪些信息')),
+        ('打印提单时，托运人字段和货运信息应确保什么？', {}, ('打印提单', '托运人字段', '货运信息', '符合哪些要求')),
+        ('FedEx Ship Manager® 的客户技术支持电话是多少？', {}, ('FedEx Ship Manager®', '客户技术支持', '电话')),
+        ('Wayfair 要求供应商每日向 FedEx 发送什么报告？', {}, ('供应商', '每日', 'FedEx', '报告')),
+        ('小型包裹装运时，发货人账号和地址应如何设置？', {'小型包裹': ('小型包裹',)}, ('账号', '地址', '设置')),
+        ('为 Wayfair 小型包裹生成标签时，应使用哪种重量？', {'小型包裹': ('小型包裹',)}, ('生成标签', '重量')),
+    ]
+    for question, selected, retained in cases:
+        short = _fallback_question(question, selected)
+        assert short and short != question and all(term in short for term in retained)

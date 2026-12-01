@@ -378,6 +378,21 @@ def fallback_page_segments(hard_chunk, max_pages=QA_MAX_PAGES):
     return segments
 
 
+def uncovered_page_segments(data_json, hard_chunk, segments):
+    """Build fallback groups for parsed pages outside every returned semantic range."""
+    start, end = hard_chunk['pages']
+    covered = {page for segment in segments for page in range(segment['pages'][0], segment['pages'][1] + 1)}
+    gaps = []
+    for page in range(start, end + 1):
+        if page in covered or str(page) not in data_json:
+            continue
+        if gaps and gaps[-1][1] == page - 1:
+            gaps[-1][1] = page
+        else:
+            gaps.append([page, page])
+    return [segment for gap in gaps for segment in fallback_page_segments({'pages': gap})]
+
+
 def split_segment_for_qa(data_json, segment, max_chars=QA_MAX_CHARS, max_pages=QA_MAX_PAGES,
                          use_image_content=0, image_placeholder_map=None):
     """
@@ -493,6 +508,12 @@ def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtra
             if not chunk_segments:
                 logging.warning('Dify 分段无有效结果，使用固定页数兜底: hard_chunk=%s', hard_chunk)
                 chunk_segments = fallback_page_segments(hard_chunk)
+            elif document_rules:
+                missing_segments = uncovered_page_segments(data_json, hard_chunk, chunk_segments)
+                if missing_segments:
+                    logging.warning('Wayfair 文档分段漏页已补入 file=%s hard_window=%s missing=%s',
+                                    from_file_name, hard_chunk['pages'], [s['pages'] for s in missing_segments])
+                    chunk_segments = sorted(chunk_segments + missing_segments, key=lambda s: s['pages'])
             logging.info(
                 '段落切分原始结果:%s\t硬窗口:%s\t切分结果:%s',
                 segment_answer, hard_chunk, chunk_segments,

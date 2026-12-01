@@ -150,7 +150,8 @@ def test_wayfair_document_short_question_is_searchable_on_the_source_qa():
     assert result['ext_info']['wayfair_source_conditions'] == row['wayfair_source_conditions']
     generic = trans_qa_to_search_data(dict(row, scenario_tags=[], wayfair_source_conditions=[]), platform='wayfair')
     assert generic['ext_info']['wayfair_source_conditions'] == []
-    assert generic['synonyms_title'] == ['这笔运费如何结算？']
+    assert generic['synonyms_title'] == []
+    assert generic['indexes'] == result['indexes']
     assert result['ext_info']['scenario_tags'] == row['scenario_tags']
     assert result['ext_info']['source_quote'] == row['source_quote']
     assert result['content'] == row['a']

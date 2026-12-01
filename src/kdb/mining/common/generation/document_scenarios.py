@@ -98,6 +98,10 @@ def _short_question(question, alias, focus, selected, preserve=None):
     return text + ('?' if question.isascii() else '？')
 
 
+def _has_operational_focus(clause):
+    return bool(re.search(r'打包|(?:生成|打印|创建|填写)[^，,。]{0,14}(?:标签|提单|装箱单|面单|字段)', clause))
+
+
 def _without_scenarios(question, selected):
     text = question.strip().rstrip('？?')
     if not selected:
@@ -116,7 +120,7 @@ def _without_scenarios(question, selected):
         text = (text[:route_options.start()] + text[route_options.end():]).replace('有哪些支持的交叉转运点', '有哪些可用的交叉转运点')
     prefix, rest = leading_condition(text, selected)
     if (prefix and matching_scenarios(prefix, selected) and _has_subject(rest)
-            and not re.match(r'但|而|否则', rest)
+            and not _has_operational_focus(prefix) and not re.match(r'但|而|否则', rest)
             and not re.search(r'(?:向|从|通过|与|在|为|对于|针对)$', rest.strip('？?'))):
         text = rest
     # A policy attribution can introduce a complete question even without “时”.
@@ -149,7 +153,8 @@ def _without_scenarios(question, selected):
     text = re.sub(r'(?:通过|经由|针对|使用|参与|涉及)\s*(?:时)?[，,]\s*', '', text)
     if text.endswith('的') and not re.search(r'何|哪|谁|怎么|怎样|多久|多少|什么', text):
         return ''
-    if re.search(r'(?:涉及|参与|使用|由|通过|为|从|在|属于|设置|是否|费率为)$', text):
+    if (re.search(r'(?:涉及|参与|使用|由|通过|为|从|在|属于|设置|是否|费率为)$', text)
+            and not re.search(r'(?:如何|怎样|怎么)设置$', text)):
         return ''
     return text
 
@@ -202,6 +207,14 @@ def _fallback_question(question, selected, preserve=None):
     reduced = _short_question(question, original, original, selected, preserve)
     if reduced:
         return reduced
+    # Keep the field, operation and requirement in place. Restrict question
+    # substitutions to the named object rather than rewriting every “什么”.
+    info = re.search(r'(包含|显示|输入|填写|列出)什么信息$', original)
+    if info:
+        wording = original[:info.start()] + info[1] + '哪些信息'
+        candidate = _short_question(question, wording, info[1], selected, preserve)
+        if candidate:
+            return candidate
     eligibility = re.fullmatch(r'(.*?)谁有资格(.+)', original)
     if eligibility:
         candidate = _short_question(question, eligibility[1] + '谁符合' + eligibility[2] + '的条件',
@@ -237,6 +250,9 @@ def _fallback_question(question, selected, preserve=None):
         if candidate:
             return candidate
     replacers = (
+        ('字段应确保什么', '字段应符合哪些要求'), ('信息应确保什么', '信息应符合哪些要求'),
+        ('电话是多少', '电话号码是什么'), ('手机号是多少', '手机号码是什么'), ('应注意什么', '应注意哪些事项'),
+        ('发送什么报告', '发送哪种报告'), ('需要提供什么', '须提供什么'), ('什么原则', '哪些原则'),
         ('受什么影响', '受哪些因素影响'), ('产生什么影响', '会带来哪些影响'), ('采取什么措施', '采取哪些措施'),
         ('何种', '哪种'), ('多少天', '几天'), ('多长时间', '多久'), ('取决于什么', '由什么决定'), ('有何', '有哪些'), ('何处', '哪里'), ('需要注意什么', '有哪些注意事项'),
         ('在什么情况下', '在哪些情况下'), ('什么情况下', '在什么情形下'), ('哪项', '哪一项'), ('多久', '多长时间'),
@@ -329,7 +345,7 @@ def annotate_scenarios(rows, catalog, request_rows):
                 for modifier in re.findall(r'(?:^|[，,])([^，,]+?)的', row['q']):
                     if ''.join(modifier.split()).casefold() == term.casefold():
                         unmapped[modifier] = (modifier,)
-        if (prefix and _has_subject(main_clause)
+        if (prefix and not _has_operational_focus(prefix) and _has_subject(main_clause)
                 and any(not matching_scenarios(term, candidates)
                         and ''.join(term.split()).casefold() in ''.join(prefix.split()).casefold() for term in terms)):
             # Keep the verified original wording including spaces in SKU codes.
