@@ -1,7 +1,19 @@
 from typing import Any
 from typing import Dict
 from typing import List
+from kdb.shared.similarity.document_scope import wayfair_document_scope
 import logging
+
+
+def _wayfair_document_scope(row):
+    client = row.get('client') or row.get('platform')
+    metadata = row.get('ext_info')
+    if (str(client or '').strip().casefold().partition('_')[0] == 'wayfair'
+            and row.get('data_type') == 'qa' and row.get('from_type') in ('pdf', 'doc', 'html')
+            and isinstance(metadata, dict) and metadata.get('from_file_name') and metadata.get('source_quote')):
+        return wayfair_document_scope(metadata, row.get('title') or '')
+    return None
+
 
 def find_duplicates(self, data: Dict[str, Any], topK: int = 5,
                     is_need_llm: bool = True,
@@ -43,6 +55,10 @@ def find_duplicates(self, data: Dict[str, Any], topK: int = 5,
 
     # 4. 检索相似文档
     candidates = self.search_data(query, size=topK, index_names=index_name)
+    scope = _wayfair_document_scope(processed_data)
+    if scope is not None:
+        candidates = [row for row in candidates if row.get('_id') == processed_data.get('_id')
+                      or _wayfair_document_scope(row) == scope]
 
     # 5. 使用simility_tools进行精确判断
     duplicates = []

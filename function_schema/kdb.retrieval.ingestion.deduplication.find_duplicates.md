@@ -30,3 +30,5 @@ basic_threshold, title_basic_threshold)`。
 ## Candidate batching update
 
 候选先隔离自身，其余一次交给SimilityTools.is_simility_knowledge_many；只将待LLM候选按预算分批。保持原候选顺序、自身规则、阈值、返回文档列表与错误传播。
+
+Wayfair 新文档 QA 带有已校验的 `ext_info.wayfair_source_conditions` 时，进入语义判重的其他候选必须具有相同的原文条件与场景标签。未经此规则抽取的旧候选缺少可比较依据，正式写入时沿用相同 ID 的更新行为。其它来源的入库判重沿用原规则。

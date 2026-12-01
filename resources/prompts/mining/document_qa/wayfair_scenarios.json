@@ -1,0 +1,541 @@
+{
+  "version": "2026-12-02",
+  "client": "wayfair",
+  "dimensions": [
+    {
+      "id": "geography",
+      "label": "涉及的国家或地区",
+      "values": [
+        {
+          "id": "us",
+          "label": "美国",
+          "aliases": [
+            "美国站",
+            "美国市场",
+            "美国仓",
+            "美区"
+          ]
+        },
+        {
+          "id": "ca",
+          "label": "加拿大",
+          "aliases": [
+            "加拿大站",
+            "加拿大市场",
+            "加拿大仓",
+            "加拿大发货"
+          ]
+        },
+        {
+          "id": "uk",
+          "label": "英国",
+          "aliases": [
+            "英国站",
+            "英国市场",
+            "英国仓"
+          ]
+        },
+        {
+          "id": "de",
+          "label": "德国",
+          "aliases": [
+            "德国站",
+            "德国市场"
+          ]
+        },
+        {
+          "id": "eu",
+          "label": "欧洲",
+          "aliases": [
+            "欧洲站",
+            "欧洲市场"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "order_context",
+      "label": "订单和售后情形",
+      "values": [
+        {
+          "id": "standard_order",
+          "label": "常规订单",
+          "aliases": [
+            "普通订单",
+            "普通销售订单",
+            "常规销售订单"
+          ]
+        },
+        {
+          "id": "parts_replacement",
+          "label": "补发配件",
+          "aliases": [
+            "配件补发",
+            "补寄配件",
+            "补寄零件",
+            "零件补发",
+            "replacement parts"
+          ]
+        },
+        {
+          "id": "whole_replacement",
+          "label": "补发整件",
+          "aliases": [
+            "整件补发",
+            "整件换新"
+          ]
+        },
+        {
+          "id": "return_order",
+          "label": "退货",
+          "aliases": [
+            "退货订单",
+            "客户退货",
+            "买家退货"
+          ]
+        },
+        {
+          "id": "cancelled_order",
+          "label": "订单取消",
+          "aliases": [
+            "取消订单",
+            "订单被取消",
+            "取消的订单"
+          ]
+        },
+        {
+          "id": "multichannel",
+          "label": "多渠道项目",
+          "aliases": [
+            "多渠道",
+            "多渠道订单",
+            "multichannel",
+            "multi-channel"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fulfilment",
+      "label": "仓配服务与路线",
+      "values": [
+        {
+          "id": "castlegate",
+          "label": "CastleGate 仓配",
+          "aliases": [
+            "CastleGate",
+            "CG仓",
+            "CG 仓",
+            "CGF"
+          ]
+        },
+        {
+          "id": "supplier_ship",
+          "label": "供应商自发货",
+          "aliases": [
+            "自发货",
+            "自发仓"
+          ]
+        },
+        {
+          "id": "dropship",
+          "label": "一件代发",
+          "aliases": [
+            "dropship",
+            "drop ship",
+            "drop-ship"
+          ]
+        },
+        {
+          "id": "pickup",
+          "label": "自提",
+          "aliases": [
+            "自提服务",
+            "Pick Only"
+          ]
+        },
+        {
+          "id": "caxd",
+          "label": "加拿大交叉转运",
+          "aliases": [
+            "加拿大交叉转运点",
+            "CAXD"
+          ]
+        },
+        {
+          "id": "direct_canada",
+          "label": "直发加拿大客户",
+          "aliases": [
+            "直发加拿大",
+            "直接发往加拿大客户",
+            "直接运至加拿大客户"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shipment",
+      "label": "包裹和运输方式",
+      "values": [
+        {
+          "id": "parcel",
+          "label": "小型包裹",
+          "aliases": [
+            "小件包裹",
+            "小包裹",
+            "Small Parcel"
+          ]
+        },
+        {
+          "id": "large_parcel",
+          "label": "大型包裹",
+          "aliases": [
+            "大件包裹",
+            "大包裹",
+            "Large Parcel"
+          ]
+        },
+        {
+          "id": "ltl",
+          "label": "零担运输",
+          "aliases": [
+            "零担",
+            "LTL",
+            "less than truckload"
+          ]
+        },
+        {
+          "id": "multi_box",
+          "label": "多箱产品",
+          "aliases": [
+            "多箱",
+            "一品多箱",
+            "一件多箱"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "carrier",
+      "label": "承运商",
+      "values": [
+        {
+          "id": "fedex",
+          "label": "FedEx",
+          "aliases": [
+            "联邦快递"
+          ]
+        },
+        {
+          "id": "ups",
+          "label": "UPS",
+          "aliases": [
+            "联合包裹"
+          ]
+        },
+        {
+          "id": "dhl",
+          "label": "DHL",
+          "aliases": [
+            "敦豪"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shipping_account",
+      "label": "发货及计费账户",
+      "values": [
+        {
+          "id": "wf_shipping_account",
+          "label": "Wayfair 发货账户",
+          "aliases": [
+            "Wayfair 默认发货账户",
+            "Wayfair 承运商账户",
+            "Wayfair 的承运商发货账户",
+            "Wayfair 账户发货",
+            "Wayfair账号发货",
+            "平台提供的 FedEx 账号",
+            "平台提供的 FedEx 账户",
+            "平台发货账户",
+            "平台发货账号"
+          ]
+        },
+        {
+          "id": "supplier_carrier_account",
+          "label": "供应商自有承运账户",
+          "aliases": [
+            "自己的 FedEx 账号",
+            "自己的 FedEx 账户",
+            "供应商自己的发货账户",
+            "自有发货账户",
+            "自有发货账号"
+          ]
+        },
+        {
+          "id": "third_party_billing",
+          "label": "第三方计费账户",
+          "aliases": [
+            "第三方计费账号",
+            "第三方计费帐户",
+            "third-party billing account"
+          ]
+        },
+        {
+          "id": "third_party_shipping",
+          "label": "第三方发货账户",
+          "aliases": [
+            "第三方发货账号",
+            "非 Wayfair 发货账户",
+            "Wayfair 以外的发货账户"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cost_item",
+      "label": "费用与结算事项",
+      "values": [
+        {
+          "id": "last_mile",
+          "label": "尾程运费",
+          "aliases": [
+            "尾程费用",
+            "尾程配送费",
+            "尾程",
+            "last mile"
+          ]
+        },
+        {
+          "id": "first_mile",
+          "label": "头程运输",
+          "aliases": [
+            "头程运费",
+            "头程",
+            "first mile"
+          ]
+        },
+        {
+          "id": "pickup_fee",
+          "label": "取件费",
+          "aliases": [
+            "取件费用",
+            "揽收费",
+            "揽件费",
+            "取货费"
+          ]
+        },
+        {
+          "id": "wholesale_cost",
+          "label": "供货价",
+          "aliases": [
+            "供货价格",
+            "wholesale cost",
+            "WSC"
+          ]
+        },
+        {
+          "id": "surcharge",
+          "label": "附加费",
+          "aliases": [
+            "附加费用",
+            "surcharge"
+          ]
+        },
+        {
+          "id": "voucher_deduction",
+          "label": "凭单扣款",
+          "aliases": [
+            "凭单中扣款",
+            "运费从凭单扣回",
+            "凭单扣回"
+          ]
+        },
+        {
+          "id": "warehouse_fee",
+          "label": "仓储费",
+          "aliases": [
+            "仓储费用",
+            "仓租"
+          ]
+        },
+        {
+          "id": "refund",
+          "label": "退款",
+          "aliases": [
+            "部分退款",
+            "全额退款"
+          ]
+        },
+        {
+          "id": "payment",
+          "label": "付款回款",
+          "aliases": [
+            "回款",
+            "收款账户",
+            "收款账号"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "catalog_inventory",
+      "label": "商品与库存操作",
+      "values": [
+        {
+          "id": "listing",
+          "label": "商品上架",
+          "aliases": [
+            "产品上架",
+            "新品上架",
+            "上架产品",
+            "上架商品",
+            "上架新品",
+            "上架"
+          ]
+        },
+        {
+          "id": "delisting",
+          "label": "商品下架",
+          "aliases": [
+            "产品下架",
+            "下架"
+          ]
+        },
+        {
+          "id": "variant",
+          "label": "商品变体",
+          "aliases": [
+            "产品变体",
+            "变体",
+            "变种"
+          ]
+        },
+        {
+          "id": "composite",
+          "label": "组合产品",
+          "aliases": [
+            "组合商品",
+            "composite sku",
+            "组合SKU"
+          ]
+        },
+        {
+          "id": "availability",
+          "label": "库存同步",
+          "aliases": [
+            "同步库存",
+            "库存更新",
+            "更新库存",
+            "库存对接"
+          ]
+        },
+        {
+          "id": "inbound",
+          "label": "仓库入库",
+          "aliases": [
+            "入仓",
+            "入库",
+            "入库预约"
+          ]
+        },
+        {
+          "id": "overseas_warehouse",
+          "label": "海外仓",
+          "aliases": [
+            "海外仓库"
+          ]
+        },
+        {
+          "id": "fba_warehouse",
+          "label": "FBA 履约",
+          "aliases": [
+            "FBA",
+            "FBA仓"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "promotion",
+      "label": "活动和投放条件",
+      "values": [
+        {
+          "id": "flash_deal",
+          "label": "Flash Deal 活动",
+          "aliases": [
+            "Flash Deal",
+            "Flash Deals",
+            "闪购"
+          ]
+        },
+        {
+          "id": "black_friday",
+          "label": "黑五活动",
+          "aliases": [
+            "黑五",
+            "黑色星期五",
+            "Black Friday"
+          ]
+        },
+        {
+          "id": "cyber_monday",
+          "label": "网络星期一活动",
+          "aliases": [
+            "网一",
+            "Cyber Monday"
+          ]
+        },
+        {
+          "id": "coupon",
+          "label": "优惠券",
+          "aliases": [
+            "coupon",
+            "优惠卷"
+          ]
+        },
+        {
+          "id": "sponsored_ads",
+          "label": "广告投放",
+          "aliases": [
+            "投放广告",
+            "广告预算",
+            "广告活动",
+            "广告出价"
+          ]
+        },
+        {
+          "id": "stacking",
+          "label": "优惠叠加",
+          "aliases": [
+            "折扣叠加",
+            "优惠券叠加",
+            "活动叠加"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "integration",
+      "label": "后台接入方式",
+      "values": [
+        {
+          "id": "api",
+          "label": "API 接口",
+          "aliases": [
+            "API",
+            "接口对接"
+          ]
+        },
+        {
+          "id": "erp",
+          "label": "ERP 系统",
+          "aliases": [
+            "ERP",
+            "erp系统"
+          ]
+        }
+      ]
+    }
+  ]
+}

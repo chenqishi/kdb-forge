@@ -3,6 +3,9 @@
 import logging
 import re
 
+from kdb.mining.common.generation.document_scenarios import (
+    annotate_scenarios, leading_condition, load_scenario_catalog, matching_scenarios, split_markers,
+)
 from kdb.mining.common.schema.document_content import IMAGE_PLACEHOLDER_GUIDE
 from kdb.shared.config.paths import resource_path
 
@@ -50,28 +53,42 @@ def scoped_clauses(body, previous):
     return found
 
 
-def check_evidence(rows, body, previous='', clauses=()):
+def check_evidence(rows, body, previous='', clauses=(), catalog=None):
     source = _compact(body.removeprefix(IMAGE_PLACEHOLDER_GUIDE))
     context = _compact(previous)
     accepted, rejected = [], []
     for row in rows:
         question = row.get('q', '').strip()
-        answer, marker, metadata = row.get('a', '').partition('【条件】')
-        terms_text, evidence_marker, quote = metadata.partition('【依据】')
-        answer, quote = answer.strip(), quote.strip()
+        answer, metadata = split_markers(row.get('a', ''))
+        terms_text, quote = metadata.get('条件', ''), metadata.get('依据', '')
         q, a, proof = map(_compact, (question, answer, quote))
         terms = [] if terms_text.strip() == '-' else [_compact(term) for term in terms_text.split('|')]
         fee_without_scope = not terms and any(word in q or word in a for word in FEE_TERMS)
+        required_scopes = []
         for _, anchors, required, _, _, _ in clauses:
             if any(all(_compact(word) in field for word in anchors) for field in (a, proof)):
+                required_scopes.extend(required)
                 terms.extend(map(_compact, required))
-        if (not marker or not evidence_marker or not q or not a or not proof or proof not in source
-                or fee_without_scope or '【条件】' in question or '【依据】' in question
+        qualifier, _ = leading_condition(question)
+        leading = matching_scenarios(qualifier, catalog or {})
+        answer_labels = matching_scenarios(answer, leading)
+        # A conditional question cannot be paired with a standalone answer
+        # that silently omits the same supported scope.
+        missing_answer_scope = len(leading) != len(answer_labels)
+        if (not terms_text or not q or not a or not proof or proof not in source
+                or fee_without_scope or missing_answer_scope or re.search(r'【(?:条件|依据|场景|焦点|短问)】', question)
                 or any(not term or term not in q or term not in a or (term not in source and term not in context)
                        for term in terms)):
             rejected.append(row)
             continue
-        item = dict(row, a=answer, source_quote=quote)
+        # Use only the source sentence and its immediate context to support a
+        # label. A term appearing elsewhere in the page group may describe a
+        # different account, country or section.
+        position = body.find(quote)
+        preceding = (previous + '\n' + body[:position])[-900:] if position >= 0 else (context + source[:source.index(proof)])[-900:]
+        item = dict(row, a=answer, source_quote=quote, _source_conditions=terms, _clause_conditions=required_scopes,
+                    _scenario_evidence=preceding + '\n' + quote,
+                    _scenario_markers={name: metadata[name] for name in ('场景', '焦点', '短问') if name in metadata})
         if previous and any(term not in source for term in terms):
             start, end = item['from_page']
             item['from_page'] = [max(1, start - 1), end]
@@ -84,13 +101,16 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
     source = body.removeprefix(IMAGE_PLACEHOLDER_GUIDE)
     clauses = scoped_clauses(source, previous)
     reference = f'文档名：{filename}\n上一页末尾（仅用于确定条件）：\n{previous}'
-    request = f'{rules}\n{reference}\n本次待抽取正文：\n{body}\n正文结束。'
+    catalog = load_scenario_catalog()
+    present = matching_scenarios(previous + '\n' + source, catalog)
+    prompt_labels = ' | '.join(present) or '-'
+    request = f'{rules}\n当前页组可参考的场景规范标签：{prompt_labels}\n{reference}\n本次待抽取正文：\n{body}\n正文结束。'
     rows = request_rows(request)
-    accepted, rejected = check_evidence(rows, source, previous, clauses)
+    accepted, rejected = check_evidence(rows, source, previous, clauses, present)
     if rejected:
         questions = '\n'.join(row['q'] for row in rejected)
         retry = f'{request}\n只修复下列候选问题，按前述规则补全条件和原文依据：\n{questions}'
-        repaired, _ = check_evidence(request_rows(retry), source, previous, clauses)
+        repaired, _ = check_evidence(request_rows(retry), source, previous, clauses, present)
         accepted.extend(repaired)
 
     # If a scoped fee clause was hidden in an unrelated answer (or omitted),
@@ -107,7 +127,9 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
         citation_pages = [start - 1, end] if from_previous and start > 1 else list(pages)
         readable_quote = re.sub(r'(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])', '', quote)
         accepted.append({'q': f'{scope}，{topic}？', 'a': f'{scope}，{readable_quote}',
-                         'from_file_name': filename, 'from_page': citation_pages, 'source_quote': quote})
+                         'from_file_name': filename, 'from_page': citation_pages, 'source_quote': quote,
+                         '_source_conditions': list(terms), '_clause_conditions': list(terms),
+                         '_scenario_markers': {'场景': '-', '焦点': topic, '短问': topic + '？'}})
     if rows and not accepted:
         logging.warning('Wayfair 文档页组未产出有据问答 file=%s pages=%s 首轮候选=%s',
                         filename, pages, [r['q'][:100] for r in rows[:8]])
@@ -118,6 +140,7 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules):
         if key not in seen:
             result.append(row)
             seen.add(key)
+    annotate_scenarios(result, catalog, request_rows)
     logging.info('Wayfair 文档抽取 file=%s pages=%s 候选=%d 初次未通过=%d 重点条款=%d 最终通过=%d',
                  filename, pages, len(rows), len(rejected), len(clauses), len(result))
     return result

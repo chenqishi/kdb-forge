@@ -115,7 +115,7 @@ flowchart TB
   CLEANRULE --> CLEANSTORE[similarity_cleanup_store：批量复核 / CAS软删 / journal]
   MARKED -->|CAS 写入 del_flag 和 del_reason| CLEANSTORE
   DOC --> COMMON[挖掘公共模块 common]
-  COMMON -->|Wayfair 文档抽取| SCOPE[客户提示词与原文范围校验]
+  COMMON -->|Wayfair 文档抽取| SCOPE[客户提示词、文档场景词表与原文范围校验]
   WEB --> COMMON
   CHAT --> COMMON
   CHAT --> BRIDGE[检索衔接 mining/bridges/retrieval]
@@ -127,6 +127,8 @@ flowchart TB
   COMMON --> QUALITY[质量 / 去重 / schema / 解析切分 / LLM]
   RET --> SHARED[顶层公共模块 shared]
   QUALITY --> SHARED
+  QUALITY --> D_SCOPE[Wayfair 文档场景比较]
+  RET --> D_SCOPE
   LANG --> SHARED
   STORAGE --> SHARED
   SHARED --> INFRA[数据库 / 对象存储 / 模型客户端 / 配置 / 文件 / 文本]

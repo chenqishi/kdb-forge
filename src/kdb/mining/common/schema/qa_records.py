@@ -50,26 +50,46 @@ def trans_qa_to_search_data(qa_data: Dict[str, Any], platform=None, from_type_ex
     # 获取 content
     content = qa_data.get('a', '')
 
+    title = qa_data.get('q', '')
+    synonyms = []
+    scope_qualified = False
+    source_conditions = None
+    if (str(client or '').strip().casefold().partition('_')[0] == 'wayfair'
+            and from_file and from_type != 'chat' and qa_data.get('source_quote')):
+        source_conditions = qa_data.get('wayfair_source_conditions')
+        scope_qualified = qa_data.get('scope_qualified') is True
+        aliases = qa_data.get('synonyms_title')
+        if isinstance(aliases, list):
+            synonyms = [alias.strip() for alias in aliases
+                        if isinstance(alias, str) and alias.strip() and alias.strip() != title.strip()][:1]
+
     # 构建搜索索引数据
     search_data = {
-        'title': qa_data.get('q', ''),  # 问题作为标题
+        'title': title,
         'content': content,  # 答案作为内容
-        'synonyms_title': [],  # 暂无同义标题
+        # Scope-free wording can retrieve a conditional QA without raising its
+        # final title score or appearing as evidence beside the scoped answer.
+        'synonyms_title': [] if scope_qualified or qa_data.get('scenario_tags') else synonyms,
         'data_type': 'qa',  # QA类型
         'platform': platform,
         'client': client,
         'audit_result': -1,  # 默认未审核
         'quality_level': quality_level,
         'from_type': from_type,
-        'indexes': [
-            {'text': qa_data.get('q', '')}  # 将问题添加为检索文本
-        ],
+        'indexes': [{'text': text} for text in [title, *synonyms]],
         'ext_info': {
             'from_file_name': qa_data.get('from_file_name', upstream_ext_info.get('from_file_name', '')),
             'from_page': qa_data.get('from_page', upstream_ext_info.get('from_page', [])),
             'quality_info': quality_info
         }
     }
+
+    if isinstance(source_conditions, list):
+        search_data['ext_info']['wayfair_source_conditions'] = source_conditions
+    if scope_qualified:
+        search_data['ext_info']['scope_qualified'] = True
+    if synonyms:
+        search_data['ext_info']['scope_free_question'] = synonyms[0]
 
     # 兼容 2026-06 生产聊天 QA 已经写入 ES 的扩展字段。
     # 仅恢复历史白名单，不透传任意 info/ext_info，避免 ES mapping 膨胀和类型冲突。

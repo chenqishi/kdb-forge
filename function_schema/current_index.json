@@ -1,5 +1,5 @@
 {
-  "contract_count": 938,
+  "contract_count": 953,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -718,6 +718,60 @@
       ]
     },
     {
+      "source_file": "src/kdb/mining/common/deduplication/qa.py",
+      "contracts": [
+        {
+          "symbol": "deduplicate_qa_list",
+          "schema_file": "function_schema/kdb.mining.common.deduplication.qa.deduplicate_qa_list.md"
+        },
+        {
+          "symbol": "re_group_qa_list",
+          "schema_file": "function_schema/kdb.mining.common.deduplication.qa.re_group_qa_list.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/common/generation/document_scenarios.py",
+      "contracts": [
+        {
+          "symbol": "_fallback_question",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._fallback_question.md"
+        },
+        {
+          "symbol": "_has_subject",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._has_subject.md"
+        },
+        {
+          "symbol": "_short_question",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._short_question.md"
+        },
+        {
+          "symbol": "_without_scenarios",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios._without_scenarios.md"
+        },
+        {
+          "symbol": "annotate_scenarios",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios.annotate_scenarios.md"
+        },
+        {
+          "symbol": "leading_condition",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios.leading_condition.md"
+        },
+        {
+          "symbol": "load_scenario_catalog",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios.load_scenario_catalog.md"
+        },
+        {
+          "symbol": "matching_scenarios",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios.matching_scenarios.md"
+        },
+        {
+          "symbol": "split_markers",
+          "schema_file": "function_schema/kdb.mining.common.generation.document_scenarios.split_markers.md"
+        }
+      ]
+    },
+    {
       "source_file": "src/kdb/mining/common/generation/document_scope.py",
       "contracts": [
         {
@@ -746,6 +800,10 @@
       "source_file": "src/kdb/mining/common/generation/long_qa.py",
       "contracts": [
         {
+          "symbol": "add_quality_info_to_qa_json",
+          "schema_file": "function_schema/kdb.mining.common.generation.long_qa.add_quality_info_to_qa_json.md"
+        },
+        {
           "symbol": "build_page_chunks",
           "schema_file": "function_schema/kdb.mining.common.generation.long_qa.build_page_chunks.md"
         },
@@ -756,6 +814,10 @@
         {
           "symbol": "clear_pdf_json_content_local",
           "schema_file": "function_schema/kdb.mining.common.generation.long_qa.clear_pdf_json_content_local.md"
+        },
+        {
+          "symbol": "extract_from_pages",
+          "schema_file": "function_schema/kdb.mining.common.generation.long_qa.extract_from_pages.md"
         },
         {
           "symbol": "fallback_page_segments",
@@ -780,10 +842,6 @@
         {
           "symbol": "split_segment_for_qa",
           "schema_file": "function_schema/kdb.mining.common.generation.long_qa.split_segment_for_qa.md"
-        },
-        {
-          "symbol": "extract_from_pages",
-          "schema_file": "function_schema/kdb.mining.common.generation.long_qa.extract_from_pages.md"
         }
       ]
     },
@@ -1045,6 +1103,15 @@
         {
           "symbol": "process_data_cdiscount",
           "schema_file": "function_schema/kdb.mining.common.schema.platform_records.process_data_cdiscount.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/mining/common/schema/qa_records.py",
+      "contracts": [
+        {
+          "symbol": "trans_qa_to_search_data",
+          "schema_file": "function_schema/kdb.mining.common.schema.qa_records.trans_qa_to_search_data.md"
         }
       ]
     },
@@ -2412,6 +2479,10 @@
       "source_file": "src/kdb/retrieval/ingestion/deduplication.py",
       "contracts": [
         {
+          "symbol": "_wayfair_document_scope",
+          "schema_file": "function_schema/kdb.retrieval.ingestion.deduplication._wayfair_document_scope.md"
+        },
+        {
           "symbol": "find_duplicates",
           "schema_file": "function_schema/kdb.retrieval.ingestion.deduplication.find_duplicates.md"
         }
@@ -2984,6 +3055,15 @@
         {
           "symbol": "private_value",
           "schema_file": "function_schema/kdb.shared.config.private_values.private_value.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/shared/similarity/document_scope.py",
+      "contracts": [
+        {
+          "symbol": "wayfair_document_scope",
+          "schema_file": "function_schema/kdb.shared.similarity.document_scope.wayfair_document_scope.md"
         }
       ]
     },

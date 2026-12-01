@@ -49,6 +49,8 @@ python -m kdb.mining.tasks.submission.local_batch --tasks-file /absolute/path/to
 
 Wayfair 文档上传和重新生成根据映射首列客户名自动加载 `resources/prompts/mining/document_qa/wayfair.md`，不依赖业务上下文开关。QA 的来源引文必须能在当页组定位，列出的限定词同时进入题目和答案；首次不合格的候选会重抽。已知运费条款同时匹配正文及邻近场景时还要验证独立问答，漏掉时从同一小节直接提取当前原句，并附上在前文核实过的范围。个别页组经复核仍没有可靠问答时记录页码和候选，继续处理其他页。
 
+Wayfair 的[文档场景词表](../resources/prompts/mining/document_qa/wayfair_scenarios.json)来自近期用户问法和文档中需要区分的例外。词表提供规范称呼，业务答案和限定条件依旧需要文档依据。通用知识用空标签，适用条件可以跨维度。去掉场景后的短问保存在同一条记录的 `ext_info.scope_free_question` 和 `indexes`。原文有限定时（含词表未收录的条件），短问用来找回候选，最终标题相似度使用带限定的主问。通用知识的短问同时写入 `synonyms_title`。 文档批内去重、质量分组和启用的库内相似检查会比较原文条件和场景标签，防止不同国家或履约方式的规则被判为重复。
+
 聊天 QA 的本地抽取/质量模块从 `resources/prompts/mining/chat_qa_extract/` 读取通用模板及匹配 client 的模板；模板选择、答案来源处理和字段格式分别以 `kdb.mining.chat.generation.extractor`、`kdb.mining.common.quality`、`kdb.mining.chat.generation.batch` 及其函数契约为准。
 
 每个 `chat_qa_mining` 任务上传本批高质量且质量审核为 accept 的 QA，随后立即进入 `similarity_cleanup` 阶段。它按本任务 ID 选取待审 QA，在同一索引召回 QA 并批量判定。对于 duplicate、overlap、conflict 的直接关系，优先保留审核通过项，其次保留较新的待审项，软删除其余待审项。任务结果中的 `insert_stats.similarity_cleanup` 给出选取、检查、复用及软删除数。批次为空直接完成，原任务重试从上传或清理检查点续跑。

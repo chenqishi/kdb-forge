@@ -279,3 +279,75 @@ def test_wayfair_replay_skips_unverifiable_page_and_keeps_other_pages(monkeypatc
     assert len(result) == 1 and result[0]['from_page'] == [2, 2]
     assert '第三方计费账户' in result[0]['source_quote']
     assert 'pages=[1, 1]' in caplog.text
+
+
+def test_wayfair_scenarios_preserve_generic_topic_and_fee_query_intent():
+    from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
+
+    definition = '补发配件是用于解决原产品问题的配件。'
+    cost = '加拿大订单的运费将从凭单扣回。'
+    question = '在加拿大处理订单时，运费如何结算？'
+    raw = [
+        {'q': '补发配件是什么？', 'a': f'{definition}【条件】-【依据】{definition}'
+                                      '【场景】补发配件【焦点】配件【短问】什么是配件？'},
+        {'q': question, 'a': f'{cost}【条件】加拿大【依据】{cost}'
+                             '【场景】加拿大【焦点】运费【短问】运费由谁承担？'},
+    ]
+    calls = []
+
+    def extract(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return [dict(row, from_file_name='来源.docx', from_page=[1, 1]) for row in raw]
+        return [{'q': question, 'a': '【场景】-【焦点】运费【短问】运费由谁承担？'},
+                {'q': '补发配件是什么？', 'a': '【场景】-【焦点】补发配件【短问】什么算补发配件？'}]
+
+    rows = extract_scoped_qa(extract, definition + cost, '', '来源.docx', [1, 1],
+                             wayfair_document_rules('wayfair'))
+    assert [r['source_quote'] for r in rows] == [definition, cost]
+    assert [r['a'] for r in rows] == [definition, cost]
+    assert rows[0]['scenario_tags'] == [] and not rows[0].get('scope_qualified')
+    assert rows[0]['synonyms_title'] == ['什么算补发配件？']
+    assert rows[1]['scenario_tags'] == ['加拿大'] and rows[1]['scope_qualified']
+    assert rows[1]['synonyms_title'] == ['运费如何结算？']
+    assert rows[1]['wayfair_source_conditions'] == ['加拿大']
+
+
+def test_wayfair_short_alias_repair_keeps_same_title_sources_separate_and_unmapped_conditions():
+    from kdb.mining.common.generation.document_scenarios import annotate_scenarios
+
+    question = '试点批次的出库单如何核对？'
+    rows = [dict(q=question, a='试点批次按' + method + '核对出库单。', from_page=[page, page],
+                 from_file_name='来源.docx', source_quote=method, _source_conditions=['试点批次'])
+            for page, method in [(1, '仓库记录'), (2, '清点记录')]]
+    calls = []
+
+    def repair(prompt):
+        calls.append(prompt)
+        assert ('仓库记录' in prompt) != ('清点记录' in prompt)
+        alias = '怎样核对出库单？' if '仓库记录' in prompt else '出库单该如何核对？'
+        return [{'q': question, 'a': '【场景】-【焦点】出库单【短问】' + alias}]
+
+    annotate_scenarios(rows, {}, repair)
+    assert len(calls) == 2
+    assert [row['synonyms_title'] for row in rows] == [['怎样核对出库单？'], ['出库单该如何核对？']]
+    assert all(row['scope_qualified'] and row['scenario_tags'] == [] for row in rows)
+
+
+def test_wayfair_source_clause_tags_and_alias_survive_annotation_outage():
+    from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
+
+    heading = '加拿大的补发配件履约服务如何开展？加拿大补发配件可走交叉转运点。'
+    sentence = '本次运输成本不会从后续凭单中扣除。'
+
+    def request(prompt):
+        if '以下是文档里已经核实的问答' in prompt:
+            raise RuntimeError('模型暂时不可用')
+        return []
+
+    rows = extract_scoped_qa(request, sentence, heading, '来源.docx', [2, 2], wayfair_document_rules('wayfair'))
+    assert len(rows) == 1
+    row = rows[0]
+    assert row['source_quote'] == sentence and row['from_page'] == [1, 2]
+    assert set(row['scenario_tags']) >= {'加拿大', '补发配件'} and row['scope_qualified']
+    assert row['synonyms_title'] == ['运费如何结算？']

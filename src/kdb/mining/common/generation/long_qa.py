@@ -1,5 +1,6 @@
 from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
 from kdb.mining.common.deduplication.qa import deduplicate_qa_list
+from kdb.shared.similarity.document_scope import wayfair_document_scope
 from kdb.mining.common.schema.qa_model_output import find_duplicate_index
 from kdb.mining.common.schema.document_content import merge_segment_content
 from kdb.mining.common.schema.image_placeholders import restore_image_placeholders
@@ -844,14 +845,27 @@ def add_quality_info_to_qa_json(qa_json_list, dify_qa_filter):
                 logging.info('index %s not simility, not match skip, content1: %s, content2: %s', i + 1, qa_content1, qa_content2)
                 continue
             qa_item['quality_info'] = qa_info['tags']
-            qa_item['duplicate_index'] = qa_info['duplicate_index'] or (i + 1)
-            if qa_item['duplicate_index'] == i + 1:
+            duplicate_index = qa_info['duplicate_index'] or (i + 1)
+            scope = wayfair_document_scope(qa_item)
+            if scope is not None and not (
+                1 <= duplicate_index <= i and
+                wayfair_document_scope(qa_json_list[duplicate_index - 1]) == scope
+            ):
+                # The import skips every row tagged 重复. A model suggestion
+                # must identify an earlier row with the same document scope.
+                duplicate_index = i + 1
+                qa_item['quality_info'] = [tag for tag in qa_item['quality_info'] if '重复' not in tag]
+            qa_item['duplicate_index'] = duplicate_index
+            if duplicate_index == i + 1:
                 group_counter += 1
                 group_mapping[i + 1] = group_counter
                 qa_item['group'] = group_counter
                 group_qa_count[group_counter] = 1
             else:
-                qa_item['group'] = group_mapping.get(qa_item['duplicate_index'], group_counter)
+                # A previous row can itself be a duplicate. Its assigned group
+                # is the actual group for this verified Wayfair scope.
+                qa_item['group'] = (qa_json_list[duplicate_index - 1]['group'] if scope is not None
+                                    else group_mapping.get(duplicate_index, group_counter))
                 group_qa_count[qa_item['group']] = group_qa_count.get(qa_item['group'], 0) + 1
         else:
             qa_item['quality_info'] = []
