@@ -672,3 +672,17 @@ def test_wayfair_role_page_keeps_example_amounts_and_observations_in_scope():
     accepted, rejected = check_evidence(rows, source)
     assert [r['q'] for r in accepted] == [rows[1]['q']]
     assert len(rejected) == 3
+
+def test_wayfair_common_question_aliases_preserve_word_and_modal_boundaries():
+    from kdb.mining.common.generation.document_scenarios import _fallback_question, _same_intent
+    cases = [
+        ('Wayfair 如何处理供应商设定的基础成本？', 'Wayfair 怎样处理供应商设定的基础成本？',
+         'Wayfair 如哪里理供应商设定的基础成本？'),
+        ('在基础成本中预留过多利润空间会对供应商产生什么影响？',
+         '在基础成本中预留过多利润空间会对供应商产生哪些影响？',
+         '在基础成本中预留过多利润空间会对供应商会带来哪些影响？'),
+    ]
+    for question, wanted, malformed in cases:
+        assert _fallback_question(question, {}) == wanted
+        assert not _same_intent(question, malformed, {}, source_derived=True)
+    assert _fallback_question('商品从何处发货？', {}) == '商品从哪里发货？'
