@@ -1,6 +1,7 @@
 from datetime import datetime
 from kdb.shared.storage.service_runtime import get_minio_tools
 from typing import Optional
+from urllib.parse import urlsplit
 import kdb.shared.storage.runtime_state as runtime_state
 import logging
 import mimetypes
@@ -23,7 +24,7 @@ def upload_from_url(
     Args:
         file_url: 文件的 URL 地址
         bucket: 可选的 bucket 名称，如果不指定则使用默认 bucket
-        object_key: 可选的对象键前缀，如果不指定则使用 default 前缀；最终路径形如 {prefix}/YYYYMMDD/{uuid}.{ext}
+        object_key: 可选的对象键前缀，默认为 default；最终路径形如 {prefix}/YYYYMMDD/{uuid}[.ext]
         timeout: 下载超时时间（秒）。不传则用 DEFAULT_DOWNLOAD_TIMEOUT
                  （可用环境变量 FILE_SERVICE_DOWNLOAD_TIMEOUT 覆盖）
         allowed_content_type_prefix: 可选的 Content-Type 前缀过滤（如 "image/"），不传则不限制类型
@@ -77,38 +78,15 @@ def upload_from_url(
             logger.error("下载的文件内容为空")
             return None
 
-        # 推断文件扩展名：优先用 URL 路径中的后缀，再退化为 mimetypes 根据 Content-Type 猜测
-        ext = None
-        # 从 URL 路径中提取后缀（去掉 query / fragment）
-        url_path = file_url.split('?', 1)[0].split('#', 1)[0]
-        if '.' in url_path.rsplit('/', 1)[-1]:
-            url_ext = url_path.rsplit('.', 1)[-1].lower()
-            # 限制后缀长度，避免把奇怪的路径片段当成扩展名
-            if 1 <= len(url_ext) <= 8 and url_ext.isalnum():
-                ext = url_ext
+        suffix = os.path.splitext(urlsplit(file_url).path)[1].lower()
+        if not (1 <= len(suffix[1:]) <= 8 and suffix[1:].isalnum()):
+            suffix = mimetypes.guess_extension(content_type_main) or ''
+            if content_type_main == 'application/octet-stream' or suffix == '.bin':
+                suffix = ''
 
-        if not ext:
-            guessed = mimetypes.guess_extension(content_type_main)
-            if guessed:
-                ext = guessed.lstrip('.')
-
-        if not ext:
-            ext = 'bin'
-
-        # 生成路径
-        # 如果传了 object_key，则路径为: object_key/YYYYMMDD/uuid.ext
-        # 如果没传 object_key，则路径为: default/YYYYMMDD/uuid.ext
-        now = datetime.now()
-        date_str = now.strftime('%Y%m%d')
-        unique_id = uuid.uuid4().hex
-
-        if object_key:
-            # 使用自定义前缀
-            prefix = object_key.rstrip('/')
-            object_key = f"{prefix}/{date_str}/{unique_id}.{ext}"
-        else:
-            # 使用默认前缀
-            object_key = f"default/{date_str}/{unique_id}.{ext}"
+        prefix = (object_key or 'default').rstrip('/')
+        date_str = datetime.now().strftime('%Y%m%d')
+        object_key = f"{prefix}/{date_str}/{uuid.uuid4().hex}{suffix}"
 
         # 获取 MinioTools 实例
         minio_tools = get_minio_tools()
@@ -119,7 +97,7 @@ def upload_from_url(
 
         # 将文件数据写入临时文件
         import tempfile
-        with tempfile.NamedTemporaryFile(delete=False, suffix=f'.{ext}') as tmp_file:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_file:
             tmp_file.write(file_data)
             tmp_file_path = tmp_file.name
 

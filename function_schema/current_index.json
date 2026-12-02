@@ -1,5 +1,5 @@
 {
-  "contract_count": 578,
+  "contract_count": 579,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -2549,6 +2549,15 @@
         {
           "symbol": "private_value",
           "schema_file": "function_schema/kdb.shared.config.private_values.private_value.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/shared/storage/transfers.py",
+      "contracts": [
+        {
+          "symbol": "upload_from_url",
+          "schema_file": "function_schema/kdb.shared.storage.transfers.upload_from_url.md"
         }
       ]
     },

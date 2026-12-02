@@ -141,6 +141,7 @@
 | [src/kdb/shared/config/loading.py](../src/kdb/shared/config/loading.py) | [kdb.shared.config.loading.load_global_config](kdb.shared.config.loading.load_global_config.md) | 1 |
 | [src/kdb/shared/config/paths.py](../src/kdb/shared/config/paths.py) | [kdb.shared.config.paths.module](kdb.shared.config.paths.module.md) | 5 |
 | [src/kdb/shared/config/private_values.py](../src/kdb/shared/config/private_values.py) | [kdb.shared.config.private_values.private_value](kdb.shared.config.private_values.private_value.md) | 1 |
+| [src/kdb/shared/storage/transfers.py](../src/kdb/shared/storage/transfers.py) | [kdb.shared.storage.transfers.upload_from_url](kdb.shared.storage.transfers.upload_from_url.md) | 1 |
 | [tests/conftest.py](../tests/conftest.py) | [tests.conftest.module](tests.conftest.module.md) | 2 |
 | [tests/entry_smoke/test_launcher_startup.py](../tests/entry_smoke/test_launcher_startup.py) | [tests.entry_smoke.test_launcher_startup.load_preflight](tests.entry_smoke.test_launcher_startup.load_preflight.md) | 15 |
 | [tests/entry_smoke/test_service_contracts.py](../tests/entry_smoke/test_service_contracts.py) | [tests.entry_smoke.test_service_contracts.test_public_application_export_keeps_category_behavior](tests.entry_smoke.test_service_contracts.test_public_application_export_keeps_category_behavior.md) | 3 |
