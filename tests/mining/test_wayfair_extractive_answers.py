@@ -83,3 +83,14 @@ def test_cross_page_question_list_preserves_five_items_but_excludes_independent_
     note = '客户必须自行联系售后。'
     a, quote = extractive_answer('谁要联系售后？', note, note, pages['2'][0]['text_content'], '', [])
     assert a == quote == '注意：' + note
+
+
+def test_original_bullet_is_not_a_second_unscoped_copy_and_question_names_the_item():
+    from kdb.mining.common.generation.document_answers import complete_policy_list
+    statement = '多件货物运输：除非另有要求，应完整发运。'
+    page = '以下要求适用于代发订单：\n●\n' + statement
+    rows = [dict(q='订单的发货有什么要求？', a=statement, source_quote='●\n' + statement, _source_conditions=[])]
+    complete_policy_list(rows, {'1':[dict(type='text', text_content=page)]}, '手册', [1, 1])
+    row, = rows
+    assert '代发订单' in row['q'] and '多件货物运输' in row['q']
+    assert '代发订单' in row['a'] and row['source_quote'] == statement

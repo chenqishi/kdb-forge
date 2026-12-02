@@ -181,7 +181,7 @@ def complete_policy_list(rows, pages_data, filename, window):
             for row in rows:
                 # Identical sentences may occur in multiple sections. Only
                 # update an existing question when its actual source is unique.
-                proof = ''.join(row['source_quote'].split())
+                proof = ''.join(row['source_quote'].split()).lstrip('●•▪')
                 if proof and proof in canonical and compact_document.count(proof) == 1:
                     matched.append(row)
             if not matched and short_topic:
@@ -194,8 +194,16 @@ def complete_policy_list(rows, pages_data, filename, window):
                 logging.warning('Wayfair 文档列表条款待原文复核 file=%s page=%s 条目缺少可核题名=%s',
                                 filename, item_page, text[:100])
             for row in matched:
+                subject = short_topic if short_topic and short_topic not in row['q'] else ''
                 if scope not in row['q']:
-                    row['q'] = (f'对于{scope}，' if heading['zh'] else f'For {scope}, ') + row['q']
+                    if heading['zh']:
+                        scope_text = scope + ('中的' + subject if subject else '')
+                        row['q'] = f'对于{scope_text}，' + row['q']
+                    else:
+                        scope_text = scope + (' (' + subject + ')' if subject else '')
+                        row['q'] = f'For {scope_text}, ' + row['q']
+                elif subject:
+                    row['q'] = (f'关于{subject}，' if heading['zh'] else f'For {subject}, ') + row['q']
                 row.update(a=prefix + '\n' + copied, source_quote=text, from_page=[scope_start, item_end],
                            _scenario_evidence=prefix + '\n' + text)
                 if scope not in row['_source_conditions']:
