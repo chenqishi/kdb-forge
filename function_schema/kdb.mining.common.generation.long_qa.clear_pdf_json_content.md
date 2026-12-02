@@ -47,3 +47,5 @@ Wayfair 的 Dify 分段结果有效但只覆盖部分页面时，保留原有分
 ## Source
 
 `src/kdb/mining/common/generation/long_qa.py`。SQL 字段依据保留在上面的 SQL 契约中；没有真实 DDL 的部分不宣称完整表结构已核验。
+
+Wayfair 任务优先使用翻译前的条目原文作为抽取和证据文本；其他租户不作调整。

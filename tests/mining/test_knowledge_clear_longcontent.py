@@ -458,7 +458,7 @@ def test_wayfair_placeholder_evidence_and_headings_trigger_source_retry():
         calls.append(prompt)
         return [bad[0]] if len(calls) == 1 else [good]
     rows = extract_scoped_qa(repair, source, '', '手册', [1, 1], wayfair_document_rules('wayfair'))
-    assert len(rows) == 1 and rows[0]['source_quote'] == quote
+    assert len(rows) == 1 and rows[0]['source_quote'].endswith(quote)
     assert '只修复' in calls[1]
 
 
@@ -637,8 +637,8 @@ def test_wayfair_price_and_delivery_roles_are_independent_and_page_grounded(monk
     setter, definition, payer, retail, route = rows
     assert '合作伙伴' in setter['a'] and 'ABC' in setter['q'] and 'ABC' in setter['source_quote']
     assert '采购的单价' in definition['a']
-    assert '收货方' in payer['a'] and '送至门店' in payer['q'] and '零售价格' not in payer['a']
-    assert '零售价格' in retail['q'] and '运输费用' not in retail['a']
+    assert '送至门店' in payer['q'] and '收货方将承担运输费用（包括送至门店），并设定网站上的零售价格。' in payer['a']
+    assert '零售价格' in retail['q'] and retail['a'] == payer['a']
     assert '示例' in route['q'] and '北方仓库到客户' in route['a'] and '$100' not in route['a']
     assert all('收货方' not in r['q'] for r in rows)
 

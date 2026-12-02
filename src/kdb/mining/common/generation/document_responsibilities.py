@@ -58,7 +58,7 @@ def responsibility_rows(body, filename, page, accepted):
         facts = []
         if definition:
             item = definition['item']
-            facts.append((item, '指什么', '', statement))
+            facts.append((item, '指什么', ''))
         if actor:
             owner = actor['name']
             if owner in ('您', '你') and not partner:
@@ -81,12 +81,8 @@ def responsibility_rows(body, filename, page, accepted):
                 if fee or price:
                     found = fee or price
                     item, verb = found['item'].strip(), found['verb']
-                    # Preserve the first predicate verbatim, including a named recipient,
-                    # and remove later independent claims from the same answer.
-                    space = ' ' if owner[-1].isascii() and owner[-1].isalnum() else ''
-                    assertion = owner + clause[actor.end('name'):] if i == 0 else owner + space + verb + item
-                    facts.append((item, verb, owner, assertion.rstrip('。') + '。'))
-        for focus, verb, owner, assertion in facts:
+                    facts.append((item, verb, owner))
+        for focus, verb, owner in facts:
             key = (current, focus, verb, owner)
             if key in seen:
                 continue
@@ -98,7 +94,6 @@ def responsibility_rows(body, filename, page, accepted):
                 start, alias = nearby[0]
                 name = f'{focus}（{alias}）'
                 quote = body[start:token.end()].strip()
-                assertion = assertion.replace(focus, name, 1)
             if owner:
                 question, short = f'{name}由谁{verb}', f'谁{verb}{name}'
                 intent = r'谁|哪一?方|何方'
@@ -110,8 +105,10 @@ def responsibility_rows(body, filename, page, accepted):
                    and ''.join(raw.split()) in ''.join(row['source_quote'].split())
                    and current in row['q'] and current in row['a'] for row in accepted):
                 continue
-            answer = f'{prefix}，{assertion}'.replace('\n', '')
+            answer = f'{prefix}，{raw}'
             result.append({'q': f'{prefix}，{question}？',
                            'a': f'{answer}【条件】{current}【依据】{quote}【场景】-【焦点】{focus}【短问】{short}？',
+                           '_source_statement': raw,
+                           '_source_addressee': partner if actor and actor['name'] == '您' else '',
                            'from_file_name': filename, 'from_page': [page, page]})
     return result

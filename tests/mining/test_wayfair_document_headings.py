@@ -79,7 +79,7 @@ def test_package_restriction_needs_a_matching_heading_or_direct_quote():
     item['a'] = answer + '【条件】-【依据】' + quote
     assert check_evidence([item], '小型包裹运输政策\n' + quote) == ([], [item])
     rows, rejected = check_evidence([item], quote, '上一页的一般操作说明。')
-    assert not rejected and rows[0]['a'].startswith('按大型包裹运输政策，')
+    assert not rejected and rows[0]['a'] == quote
     assert rows[0]['from_page'] == [5, 5]
 
 

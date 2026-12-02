@@ -1,3 +1,4 @@
+from kdb.mining.common.generation.document_answers import original_page_text
 from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
 from kdb.mining.common.deduplication.qa import deduplicate_qa_list
 from kdb.shared.similarity.document_scope import wayfair_document_scope
@@ -188,6 +189,8 @@ def clear_pdf_json_content_local(pdf_json_file, output_file, business_context, f
     from kdb.shared.clients.local_llm_adapter import request_knowledge_llm
 
     data_json = json.load(open(pdf_json_file, 'r', encoding='utf-8'))
+    if document_rules:
+        original_page_text(data_json)
     last_page = document_last_page(data_json)
     system_prompt = _build_local_qa_system_prompt(business_context, quality_profile)
     if document_rules:
@@ -481,6 +484,8 @@ def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtra
     :return: 提取的问答对列表
     """
     data_json = json.load(open(pdf_json_file, 'r', encoding='utf-8'))
+    if document_rules:
+        original_page_text(data_json)
     document_content = merge_segment_content(data_json, {'pages': [1, document_last_page(data_json)]}, need_add_page_num=False, use_image_content=use_image_content, add_image_context=use_image_content, image_placeholder_map=image_placeholder_map)
     json_list = []
 

@@ -3,6 +3,7 @@
 import logging
 import re
 
+from kdb.mining.common.generation.document_answers import complete_policy_list, extractive_answer
 from kdb.mining.common.generation.document_responsibilities import responsibility_rows
 from kdb.mining.common.generation.document_headings import package_policy_scope, package_question_scope
 from kdb.mining.common.generation.document_scenarios import (
@@ -179,6 +180,27 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
                        for term in terms)):
             rejected.append(row)
             continue
+        source_terms = [] if terms_text.strip() == '-' else [term.strip() for term in terms_text.split('|')]
+        if package and package not in source_terms:
+            source_terms.append(package)
+        # Page-derived fallback rows may cite an earlier naming sentence along
+        # with the price/freight statement. Keep the whole citation for the name,
+        # and the complete statement for the answer.
+        statement = row.get('_source_statement') or quote
+        if _compact(statement) not in proof:
+            rejected.append(row)
+            continue
+        copied = extractive_answer(question, answer, statement, body, previous, source_terms)
+        if not copied or not _supported_answer(question, copied[0]):
+            rejected.append(row)
+            continue
+        answer, statement_quote = copied
+        if not row.get('_source_statement'):
+            quote = statement_quote
+        if row.get('_source_addressee'):
+            answer += f'（文中的“您”指{row["_source_addressee"]}。）'
+        if package and package not in statement_quote:
+            answer = answer.replace(f'适用范围：{package}\n', f'按{package}运输政策，', 1)
         # Use only the source sentence and its immediate context to support a
         # label. A term appearing elsewhere in the page group may describe a
         # different account, country or section.
@@ -187,6 +209,8 @@ def check_evidence(rows, body, previous='', clauses=(), catalog=None):
         item = dict(row, q=question, a=answer, source_quote=quote, _source_conditions=terms, _clause_conditions=required_scopes,
                     _scenario_evidence=preceding + '\n' + quote,
                     _scenario_markers={name: metadata[name] for name in ('场景', '焦点', '短问') if name in metadata})
+        item.pop('_source_statement', None)
+        item.pop('_source_addressee', None)
         inherited_heading = previous and heading_scope and not package_policy_scope(quote, body)
         if previous and (inherited_heading or any(term not in source for term in terms)):
             start, end = item['from_page']
@@ -208,8 +232,14 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules, data
     accepted, rejected = check_evidence(rows, source, previous, clauses, present)
     if rejected:
         questions = '\n'.join(row['q'] for row in rejected)
-        retry = f'{request}\n只修复下列候选问题，按前述规则补全条件和原文依据：\n{questions}'
-        repaired, _ = check_evidence(request_rows(retry), source, previous, clauses, present)
+        retry = f'{request}\n只修复下列候选问题，请定位完整原句或整组原列表，把它原样用作答案及依据；仅补可核对的适用范围，不能复述、截掉并列内容或例外：\n{questions}'
+        retry += '\n一个问题含两项独立问法时拆开，分别给出支持每一项的完整原文。'
+        repaired, still_rejected = check_evidence(request_rows(retry), source, previous, clauses, present)
+        repaired_questions = {_compact(r['q']) for r in repaired}
+        pending = [r['q'] for r in rejected + still_rejected if _compact(r['q']) not in repaired_questions]
+        if pending:
+            logging.warning('Wayfair 文档候选待原文复核 file=%s pages=%s 题答或完整原文依据未能逐条核实=%s',
+                            filename, pages, list(dict.fromkeys(pending)))
         accepted.extend(repaired)
 
     # If a scoped fee clause was hidden in an unrelated answer (or omitted),
@@ -237,6 +267,7 @@ def extract_scoped_qa(request_rows, body, previous, filename, pages, rules, data
             candidates = responsibility_rows(page_text, filename, page, accepted)
             verified, _ = check_evidence(candidates, page_text, catalog=present)
             accepted.extend(verified)
+        complete_policy_list(accepted, data_json, filename, pages)
     if rows and not accepted:
         logging.warning('Wayfair 文档页组未产出有据问答 file=%s pages=%s 首轮候选=%s',
                         filename, pages, [r['q'][:100] for r in rows[:8]])
