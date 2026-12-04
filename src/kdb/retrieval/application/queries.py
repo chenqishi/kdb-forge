@@ -1,13 +1,22 @@
 from typing import Any
 from typing import Dict
 from typing import List
+from typing import Optional
 import kdb.retrieval.application.runtime as runtime_state
 import logging
 logger = logging.getLogger('kdb.entrypoints.http.retrieval.app')
 
-async def query_remote_service(text: str, index_names: str, condition_dicts: List[Dict[str, Any]], size: int=10, search_type: str='qa', data_type: str='text', use_synonyms: bool=False) -> Dict:
+async def query_remote_service(
+    text: str, index_names: str, condition_dicts: List[Dict[str, Any]], size: int = 10,
+    search_type: str = 'qa', data_type: str = 'text', use_synonyms: bool = False,
+    exclude_condition_dicts: Optional[List[Dict[str, Any]]] = None,
+) -> tuple[Optional[List[Dict[str, Any]]], int]:
     logger.info(f"query_remote search params: {text}, {index_names}, {condition_dicts}, {size}, {search_type}, {data_type}, {use_synonyms}")
-    raw_result, total_num = runtime_state.SEARCH_DATA_INTERFACE.search_data_by_query(query=text, index_names=index_names, condition_dicts=condition_dicts, size=size, search_type=search_type, data_type=data_type, use_synonyms=use_synonyms)
+    raw_result, total_num = runtime_state.SEARCH_DATA_INTERFACE.search_data_by_query(
+        query=text, index_names=index_names, condition_dicts=condition_dicts, size=size,
+        search_type=search_type, data_type=data_type, use_synonyms=use_synonyms,
+        exclude_condition_dicts=exclude_condition_dicts,
+    )
     if raw_result is None:
         return None, 0
     else:

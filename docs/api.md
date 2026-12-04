@@ -8,7 +8,7 @@
 
 | 方法与路径 | 主要输入 | 输出与行为 |
 |---|---|---|
-| `POST /search` | `text`；可选 `top_k=100`、`index_names`、`condition_dicts`、`search_type=qa`、`data_type=text`、`use_synonyms=false` | `{results:[{id,q,a,score,…}]}` |
+| `POST /search` | `text`，可选 `top_k=100`、`index_names`、`condition_dicts`、`exclude_condition_dicts`、`search_type=qa`、`data_type=text`、`use_synonyms=false` | `{results:[{id,q,a,score,…}]}` |
 | `POST /web_search` | `text`、`index_names`、`client`、`page_num=1`、`page_size=10000`、条件与阈值 | `results`、`total_count`、`current_count` |
 | `POST /insert` | `index_names`；标题、正文、类型、客户、类目、来源、审核及扩展字段；可选 `_id` | 写入，返回 `success`、`message` |
 | `POST /delete` | `index_names`、`id`，可选 `refresh_imm` | 按 ID 删除 |
@@ -23,11 +23,24 @@
 
 条件更新发生冲突、超时或不完整响应时返回 `success=false`，此时 `updated_count=0` 是未获得完整计数的占位值；`message` 提示可能已有部分写入，不代表全部未写入或已回滚。
 
-检索示例：
+以下请求在原有筛选条件上排除分类或来源文件。
 
 ```json
-{"text":"如何查找帮助文档","index_names":"dedicated_test_index","top_k":10,"data_type":"qa"}
+{
+  "text": "如何查找帮助文档",
+  "index_names": "dedicated_test_index",
+  "top_k": 10,
+  "condition_dicts": [{"data_type": "qa", "audit_result": [1, 2]}],
+  "exclude_condition_dicts": [
+    {"category_ids": ["C1", "C2"]},
+    {"from_type": "document", "from_file_name": "旧手册.pdf"}
+  ]
+}
 ```
+
+此例在已通过上述审核条件的 QA 中检索。主分类路径包含 C1 或 C2 的文档会被排除，来源类型为 `document` 且文件名为 `旧手册.pdf` 的文档也会被排除。
+
+`exclude_condition_dicts` 沿用 `condition_dicts` 的精确字段匹配和字段别名。一个对象内的字段须全部命中，多个对象命中任一组即排除，同一字段给多个值时命中任一值即可。省略、`null`、空列表或空对象组都不增加排除条件。仅填写排除条件时，原有默认筛选继续生效。关键词和向量检索都在选取候选时执行排除。
 
 按文件删除的 `match_mode` 仅接受 `exact` 或 `fuzzy`，默认 exact，不回退到另一模式；默认覆盖 QA 与 segment，审核状态不限制。`sample_size` 为 0–50；先核对预览中的目标、类型及告警，再按明确范围执行真实软删。软删与 ID 硬删除语义不同。
 

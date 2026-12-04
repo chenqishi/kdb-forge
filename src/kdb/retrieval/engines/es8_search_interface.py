@@ -425,8 +425,12 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
     @classmethod
     def _filter_query(cls, query: Mapping[str, Any], include_default_del_flag: bool = True) -> Dict[str, Any]:
         """返回可作为 bool.must 使用的 filter query。"""
-        clauses = cls._filter_clauses(query, include_default_del_flag=include_default_del_flag)
-        return {"bool": {"must": clauses}} if clauses else {"match_all": {}}
+        required = cls._filter_clauses(query, include_default_del_flag=include_default_del_flag)
+        filters = {"must": required} if required else {}
+        excluded, _ = cls._attribute_clauses(query.get("exclude_condition_dicts"))
+        if excluded:
+            filters["must_not"] = excluded
+        return {"bool": filters} if filters else {"match_all": {}}
 
     @staticmethod
     def _text_clauses(query: Mapping[str, Any]) -> List[Dict[str, Any]]:

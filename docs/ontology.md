@@ -68,7 +68,7 @@
 
 | 能力 | 职责 | 主要实现与边界 |
 |---|---|---|
-| 查询与结果整理 | 查找已有知识、多查询、分页、分数整理与聚合 | [search](../src/kdb/retrieval/search/)、[ranking.py](../src/kdb/retrieval/ranking.py)、[statistics.py](../src/kdb/retrieval/statistics.py)；请求和返回适配见 [HTTP 路由](../src/kdb/entrypoints/http/retrieval/routes.py) |
+| 查询与结果整理 | 查找已有知识，单次检索可在原有条件上排除指定属性组合，支持多查询、分页、分数整理与聚合 | [search](../src/kdb/retrieval/search/)、[ranking.py](../src/kdb/retrieval/ranking.py)、[statistics.py](../src/kdb/retrieval/statistics.py)；请求和返回适配见 [HTTP 路由](../src/kdb/entrypoints/http/retrieval/routes.py) |
 | 业务本体管理 | 维护业务概念与规则定义、控制文档可用状态、按作用域取用及复用模板 | [ontology](../src/kdb/retrieval/ontology/)；一行一套本体、读取不拼装，MySQL 整篇覆盖与 revision 乐观锁；当前未接入挖掘/查询执行规则；[实现说明](business_ontology_implementation.md) |
 | 入库与更新 | 准备数据、生成入库 ID、检查重复、插入、更新和按 ID 删除 | [ingestion](../src/kdb/retrieval/ingestion/)；[categories](../src/kdb/retrieval/categories/)负责类目处理；通过同一个 [SearchDataInterface](../src/kdb/retrieval/application/search_index_data_interface.py)调用 |
 | 多模态内容组装与展示 | 入库时将文本和附件地址拼成 content；查询时将内部地址占位符展开为带文件名的 URL | [presentation/multimodal.py](../src/kdb/retrieval/presentation/multimodal.py)；组装影响入库内容及后续内容向量生成，展示影响检索返回；关联调用见下方协作表 |

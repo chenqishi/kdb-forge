@@ -1196,6 +1196,22 @@
               "type": "array",
               "title": "Condition Dicts"
             },
+            "exclude_condition_dicts": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Condition Dicts",
+              "description": "排除命中任一条件组的文档。组内字段同时匹配，字段值列表匹配其中任一值。"
+            },
             "search_type": {
               "type": "string",
               "title": "Search Type",
@@ -1591,6 +1607,7 @@
           "score_threshold": -1.0,
           "index_names": null,
           "condition_dicts": null,
+          "exclude_condition_dicts": null,
           "search_type": "qa",
           "data_type": "text",
           "use_synonyms": false
