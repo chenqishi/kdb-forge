@@ -142,6 +142,8 @@ def test_request_models_remain_unchanged():
                        'score_threshold': ('float', '-1'),
                        'index_names': ('str', 'None'),
                        'condition_dicts': ('List[Dict[str, Any]]', 'None'),
+                       'exclude_condition_dicts': ('Optional[List[Dict[str, Any]]]',
+                           "Field(None, description='排除命中任一条件组的文档。组内字段同时匹配，字段值列表匹配其中任一值。')"),
                        'search_type': ('str', "'qa'"),
                        'data_type': ('str', "'text'"),
                        'use_synonyms': ('bool', 'False')},

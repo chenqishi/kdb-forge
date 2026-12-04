@@ -12,6 +12,7 @@
   - `score_threshold`: optional post-filter threshold on response `score`; values `<= -1` disable filtering.
   - `index_names`: optional comma-separated ES/OpenSearch index names.
   - `condition_dicts`: optional attribute filters passed to the search data interface.
+  - `exclude_condition_dicts` (optional list of objects): exclude documents matching any nonempty group. Fields in a group are ANDed. List values match any of the supplied values. Both recall paths apply exclusions before selecting candidates.
   - `search_type`, `data_type`, `use_synonyms`: ranking and similarity options passed through to the search data interface.
 
 ## Outputs

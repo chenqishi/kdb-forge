@@ -28,13 +28,17 @@ def get_data_by_id(self, data_id: str) -> Optional[Dict[str, Any]]:
     return self.engine.get(data_id)
 
 
-def search_data_by_query(self, query:str, index_names:str=None, condition_dicts:List[Dict[str, Any]]=None, size:int=10, search_type:str='qa',
-                         data_type:str='text', use_synonyms=False):
+def search_data_by_query(
+    self, query: str, index_names: str = None, condition_dicts: List[Dict[str, Any]] = None,
+    size: int = 10, search_type: str = 'qa', data_type: str = 'text', use_synonyms=False,
+    exclude_condition_dicts: Optional[List[Dict[str, Any]]] = None,
+):
     """
     根据query和attribute_dict搜索数据
     Args:
         query: 查询文本
-        attribute_dict: 限制字典
+        condition_dicts: 命中任一组即可召回
+        exclude_condition_dicts: 命中任一组即排除
     Returns:
         List[Dict]: 搜索结果列表
     """
@@ -50,10 +54,12 @@ def search_data_by_query(self, query:str, index_names:str=None, condition_dicts:
         condition_dicts = []
         condition_dicts.append({'quality_level': ['high'], 'data_type': ['qa']})
         condition_dicts.append({'audit_result': [1, 2], 'data_type': ['qa']})
-    for condition_dict in condition_dicts:
-        if 'audit_result' not in condition_dict:
-            condition_dict['audit_result'] = [1, 2, -1]
-    search_query['attribute'] = condition_dicts
+    search_query['attribute'] = [
+        group if 'audit_result' in group else {**group, 'audit_result': [1, 2, -1]}
+        for group in condition_dicts
+    ]
+    if exclude_condition_dicts:
+        search_query['exclude_condition_dicts'] = exclude_condition_dicts
     # size*2 是候选总预算：legacy 模式每索引取这么多；dual 模式每索引每路各取一半，合计不变
     candidate_docs, total_num = self.engine.search_multi(search_query, index_names=index_names, size=size * 2)
     #logger.info(f"搜索结果数量: {len(candidate_docs)}")

@@ -1,5 +1,5 @@
 {
-  "contract_count": 962,
+  "contract_count": 963,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -1780,6 +1780,15 @@
         {
           "symbol": "module",
           "schema_file": "function_schema/kdb.retrieval.application.dedup_tools.module.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/application/queries.py",
+      "contracts": [
+        {
+          "symbol": "query_remote_service",
+          "schema_file": "function_schema/kdb.retrieval.application.queries.query_remote_service.md"
         }
       ]
     },

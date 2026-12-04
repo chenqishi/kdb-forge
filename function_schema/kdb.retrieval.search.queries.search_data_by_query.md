@@ -2,7 +2,7 @@
 
 ## Signature
 
-`search_data_by_query(self, query: str, index_names: str=None, condition_dicts: List[Dict[str, Any]]=None, size: int=10, search_type: str='qa', data_type: str='text', use_synonyms=False)`
+`search_data_by_query(self, query: str, index_names: str=None, condition_dicts: List[Dict[str, Any]]=None, size: int=10, search_type: str='qa', data_type: str='text', use_synonyms=False, exclude_condition_dicts: Optional[List[Dict[str, Any]]]=None)`
 
 ## Description
 
@@ -19,8 +19,7 @@
 - `search_type` (str) — `'qa'` / 其他，决定本地重排公式
 - `data_type` (str) — 含 `'image'` 时把图片相似度并入
 - `use_synonyms` (bool)
-
-旧版 query、index_names、condition_dicts、size、search_type、data_type、use_synonyms。
+- `exclude_condition_dicts` 可省略。命中任一非空条件组即排除。默认审核条件只补在正向条件组，排除组只匹配调用方给定的字段。
 
 ## Outputs
 
