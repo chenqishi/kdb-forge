@@ -3,9 +3,9 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from kdb.retrieval.ontology.schema import DEFAULT_AUDIT_STATUS, DEFAULT_STATUS
+from kdb.retrieval.ontology.schema import DEFAULT_AUDIT_STATUS, DEFAULT_STATUS, SCOPE_CODE_PATTERN
 
-ScopeCode = Annotated[str, Field(max_length=64, pattern=r"^([a-z0-9][a-z0-9_.-]{0,63})?$")]
+ScopeCode = Annotated[str, Field(max_length=64, pattern=SCOPE_CODE_PATTERN)]
 Revision = Annotated[int, Field(strict=True, ge=1)]
 OntologyID = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{32}$", description="本体标识，32位小写十六进制 UUID")]
 OntologyStatus = Literal["active", "inactive"]
@@ -19,17 +19,20 @@ class _Request(BaseModel):
 
 class InsertOntologyRequest(_Request):
     data_json: Any
+    app: ScopeCode = Field(default="", description="应用ID（rf_app_info.id）；空串表示客户级/公用，非空时 data_json.client 不能为空，不接受 all")
     status: OntologyStatus = Field(default=DEFAULT_STATUS, description="生效状态：active启用，inactive停用")
     audit_status: AuditStatus = Field(default=DEFAULT_AUDIT_STATUS, description="审核状态：pending未审核，approved通过，rejected驳回；默认未审核")
 
 
 class GetOntologyRequest(_Request):
     ontology_id: OntologyID
+    app: Optional[ScopeCode] = Field(default=None, description="可选应用ID；不传不限制，显式传入不匹配返回404，不接受 all")
 
 
 class UpdateOntologyRequest(InsertOntologyRequest):
     ontology_id: OntologyID
     revision: Revision
+    app: Optional[ScopeCode] = Field(default=None, description="可选应用ID；不可修改，显式传入与当前行不同返回409，不接受 all")
     data_json: Any = Field(default=None, description="仅更新状态时可省略；提供时必须为完整本体文档，不能为null")
     status: Optional[OntologyStatus] = Field(default=None, description="缺省保留当前生效状态")
     audit_status: Optional[AuditStatus] = Field(default=None, description="可独立更新审核状态；省略时，正文替换重置为未审核，仅改状态则保留")
@@ -47,6 +50,7 @@ class DeleteOntologyRequest(GetOntologyRequest):
 class SelectOntologyRequest(_Request):
     client: ScopeCode = ""
     product: ScopeCode = ""
+    app: ScopeCode = Field(default="", description="可选应用ID（rf_app_info.id）；非空时必须同时提供 client，不接受 all")
     name: Optional[str] = Field(default=None, max_length=255)
     include_document: bool = True
 
@@ -62,6 +66,7 @@ class OntologySelectionBase(BaseModel):
     ontology_id: str
     client: str
     product: str
+    app: str
     name: str
     status: OntologyStatus = Field(description="生效状态：active启用，inactive停用")
     audit_status: AuditStatus = Field(description="审核状态：pending未审核，approved通过，rejected驳回")
@@ -122,6 +127,7 @@ class SelectedOntologyDocument(OntologySelectionBase):
 class OntologyScope(BaseModel):
     client: str
     product: str
+    app: str
 
 
 class _Success(BaseModel):
@@ -139,6 +145,7 @@ class DetailResponse(_Success):
 
 class DocumentResponse(_Success):
     ontology_id: str
+    app: str
     status: OntologyStatus
     audit_status: AuditStatus
     revision: int
@@ -158,7 +165,7 @@ class ListResponse(_Success):
 
 
 class SelectResponse(_Success):
-    scope: Literal["client_product", "client", "industry", "global", "none"]
+    scope: Literal["app_client_product", "app_client", "client_product", "client", "industry", "global", "none"]
     fallback: bool
     request: OntologyScope
     ontology: Optional[Union[SelectedOntologyDocument, OntologyOutline]]

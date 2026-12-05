@@ -23,8 +23,9 @@ def test_create_conflict_and_three_views(client, doc):
     meta = response.json()["ontology"]
     oid = meta["ontology_id"]
     assert re.fullmatch("[0-9a-f]{32}", oid)
-    assert set(meta) == {"ontology_id", "client", "product", "name", "status", "audit_status", "revision",
+    assert set(meta) == {"ontology_id", "client", "product", "app", "name", "status", "audit_status", "revision",
                          "create_time", "update_time", "document_bytes"}
+    assert meta["app"] == ""
     duplicate = client.post("/insert_ontology", json={"data_json": doc, "audit_status": "approved"})
     assert duplicate.status_code == 409
     assert duplicate.json()["details"][0]["existing_ontology_id"] == oid
@@ -33,7 +34,7 @@ def test_create_conflict_and_three_views(client, doc):
     assert full["data_json"]["name"] == full["name"]
     assert full["document_bytes"] == meta["document_bytes"]
     document = client.post("/get_ontology", json=body, params={"view": "document"}).json()
-    assert set(document) == {"success", "message", "ontology_id", "status", "audit_status", "revision", "document"}
+    assert set(document) == {"success", "message", "ontology_id", "app", "status", "audit_status", "revision", "document"}
     outline = client.post("/get_ontology", json=body, params={"view": "outline"}).json()["ontology"]
     assert outline["outline"]["counts"]["object_types"] == 1
     assert "data_json" not in outline
@@ -215,7 +216,7 @@ def test_proxy_prefix_keeps_flat_request_and_document_errors(service, doc):
 
 
 def test_db_unavailable_is_not_empty_success(client, repo, monkeypatch):
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise OntologyError("ONTOLOGY_DB_UNAVAILABLE", 503, "不可用")
     monkeypatch.setattr(repo, "select_ontology", fail)
     response = client.post("/select_ontology", json={})
@@ -320,13 +321,22 @@ def test_openapi_exposes_review_defaults_and_all_response_states(client):
     assert "audit_status" not in schemas["UpdateOntologyStatusRequest"]["properties"]
     for name in ("OntologyMeta", "OntologyFull", "OntologyOutline", "OntologyListItem", "SelectedOntologyDocument", "DocumentResponse"):
         assert schemas[name]["properties"]["audit_status"]["enum"] == ["pending", "approved", "rejected"]
+        assert "app" in schemas[name]["properties"]
+    assert "app" in schemas["OntologyScope"]["properties"]
+    assert schemas["SelectResponse"]["properties"]["scope"]["enum"] == [
+        "app_client_product", "app_client", "client_product", "client", "industry", "global", "none"
+    ]
     for path in ("/get_ontology", "/list_ontologies"):
         review = next(p for p in spec["paths"][path]["post"]["parameters"] if p["name"] == "audit_status")
         assert review["in"] == "query" and review["schema"]["default"] == "approved"
+    app_param = next(p for p in spec["paths"]["/list_ontologies"]["post"]["parameters"] if p["name"] == "app")
+    assert app_param["in"] == "query"
     meta = client.get("/ontology_meta").json()
     assert meta["status_values"] == ["active", "inactive"]
     assert meta["audit_status_values"] == ["pending", "approved", "rejected"]
+    assert meta["scope_values"] == ["app_client_product", "app_client", "client_product", "client", "industry", "global", "none"]
     assert "audit_status" in meta["reserved_fields"]
+    assert "app" not in meta["reserved_fields"]
 
 
 def test_update_without_document_preserves_content_and_unspecified_state(client, doc):
@@ -392,3 +402,51 @@ def test_old_audit_field_name_is_rejected_in_write_bodies(client, doc):
     assert response.status_code == 400
     row = client.post("/get_ontology?audit_status=all", json={"ontology_id": created["ontology_id"]}).json()["ontology"]
     assert row["revision"] == 1 and row["audit_status"] == "pending"
+
+
+def test_app_http_end_to_end_and_error_contracts(client, doc):
+    client_doc = dict(doc, client="wayfair", product="ecommerce")
+    base = client.post("/insert_ontology", json={"data_json": client_doc, "audit_status": "approved"}).json()["ontology"]
+    app_id = "2091769930437988353"
+    app_resp = client.post("/insert_ontology", json={"data_json": client_doc, "app": app_id, "audit_status": "approved"})
+    assert app_resp.status_code == 201
+    app_meta = app_resp.json()["ontology"]
+    assert app_meta["app"] == app_id
+
+    # List isolation: omitted app -> app='', specific app -> that app, app=all -> both.
+    assert [i["ontology_id"] for i in client.post("/list_ontologies?client=wayfair").json()["items"]] == [base["ontology_id"]]
+    assert [i["ontology_id"] for i in client.post(f"/list_ontologies?app={app_id}").json()["items"]] == [app_meta["ontology_id"]]
+    all_items = client.post("/list_ontologies?client=wayfair&app=all").json()["items"]
+    assert {i["app"] for i in all_items} == {"", app_id}
+
+    # Select fallback and exact app hit.
+    sel_app = client.post("/select_ontology", json={"client": "wayfair", "product": "ecommerce", "app": app_id}).json()
+    assert (sel_app["scope"], sel_app["fallback"], sel_app["request"]["app"], sel_app["ontology"]["app"]) == (
+        "app_client_product", False, app_id, app_id
+    )
+    sel_old = client.post("/select_ontology", json={"client": "wayfair", "product": "ecommerce"}).json()
+    assert (sel_old["scope"], sel_old["fallback"], sel_old["ontology"]["ontology_id"]) == (
+        "client_product", False, base["ontology_id"]
+    )
+
+    # Scheme A get / update / update_status / delete with app.
+    oid = app_meta["ontology_id"]
+    assert client.post("/get_ontology", json={"ontology_id": oid}).status_code == 200
+    assert client.post("/get_ontology", json={"ontology_id": oid, "app": app_id}).status_code == 200
+    assert client.post("/get_ontology", json={"ontology_id": oid, "app": "other_app"}).status_code == 404
+    assert client.post("/update_ontology", json={"ontology_id": oid, "revision": 1, "app": "other_app", "status": "inactive"}).status_code == 409
+    assert client.post("/update_ontology_status", json={"ontology_id": oid, "revision": 1, "app": "other_app", "status": "inactive"}).status_code == 409
+    assert client.post("/update_ontology", json={"ontology_id": oid, "revision": 1, "status": "inactive"}).status_code == 200
+    assert client.post("/delete_ontology", json={"ontology_id": oid, "revision": 2, "app": "other_app"}).status_code == 404
+    assert client.post("/delete_ontology", json={"ontology_id": oid, "revision": 2, "app": app_id}).status_code == 200
+
+    # Validation errors: app without client, app='all' outside list, non-string app, app inside data_json.
+    assert client.post("/insert_ontology", json={"data_json": doc, "app": app_id}).status_code == 400
+    assert client.post("/insert_ontology", json={"data_json": client_doc, "app": "all"}).status_code == 400
+    assert client.post("/insert_ontology", json={"data_json": client_doc, "app": 2091769930437988353}).status_code == 400
+    assert client.post("/insert_ontology", json={"data_json": dict(client_doc, app=app_id)}).status_code == 422
+    assert client.post("/select_ontology", json={"client": "", "app": app_id}).status_code == 400
+    assert client.post("/select_ontology", json={"client": "wayfair", "app": "all"}).status_code == 400
+    assert client.post("/list_ontologies?client=&app=" + app_id).status_code == 400
+    assert client.post("/get_ontology", json={"ontology_id": base["ontology_id"], "app": "all"}).status_code == 400
+    assert client.post("/delete_ontology", json={"ontology_id": base["ontology_id"], "app": "all"}).status_code == 400

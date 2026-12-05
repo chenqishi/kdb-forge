@@ -70,16 +70,21 @@ def test_delete_idempotence_recreation_and_missing(doc, service):
     assert caught.value.http_status == 404
 
 
-@pytest.mark.parametrize("client,product,requested,scope,fallback", [
-    ("wayfair", "ecommerce", ("wayfair", "ecommerce"), "client_product", False),
-    ("wayfair", "", ("wayfair", "ecommerce"), "client", True),
-    ("", "ecommerce", ("wayfair", "ecommerce"), "industry", True),
-    ("", "", ("wayfair", "ecommerce"), "global", True),
-    ("wayfair", "", ("wayfair", ""), "client", False),
-    ("wayfair", "ecommerce", ("wayfair", ""), "client_product", True),
+@pytest.mark.parametrize("client,product,app,requested,scope,fallback", [
+    ("wayfair", "ecommerce", "2091769930437988353", ("wayfair", "ecommerce", "2091769930437988353"), "app_client_product", False),
+    ("wayfair", "", "2091769930437988353", ("wayfair", "ecommerce", "2091769930437988353"), "app_client", True),
+    ("wayfair", "ecommerce", "", ("wayfair", "ecommerce", "2091769930437988353"), "client_product", True),
+    ("wayfair", "", "2091769930437988353", ("wayfair", "", "2091769930437988353"), "app_client", False),
+    ("wayfair", "ecommerce", "2091769930437988353", ("wayfair", "", "2091769930437988353"), "app_client_product", True),
+    ("wayfair", "ecommerce", "", ("wayfair", "ecommerce", ""), "client_product", False),
+    ("wayfair", "", "", ("wayfair", "ecommerce", ""), "client", True),
+    ("", "ecommerce", "", ("wayfair", "ecommerce", ""), "industry", True),
+    ("", "", "", ("wayfair", "ecommerce", ""), "global", True),
+    ("wayfair", "", "", ("wayfair", "", ""), "client", False),
+    ("wayfair", "ecommerce", "", ("wayfair", "", ""), "client_product", True),
 ])
-def test_scope_is_based_on_selected_row(client, product, requested, scope, fallback):
-    assert describe_scope(Mock(client=client, product=product), *requested) == (scope, fallback)
+def test_scope_is_based_on_selected_row(client, product, app, requested, scope, fallback):
+    assert describe_scope(Mock(client=client, product=product, app=app), *requested) == (scope, fallback)
     assert describe_scope(None, *requested) == ("none", True)
 
 
@@ -158,3 +163,99 @@ def test_partial_update_model_and_dict_preserve_document(doc, service, repo):
     with pytest.raises(OntologyError) as caught:
         service.update_ontology(oid, {"revision": 4, "audit_status": "rejected"})
     assert caught.value.http_status == 404
+
+
+def test_app_level_crud_isolation_and_scheme_a_guards(doc, service):
+    client_doc = dict(doc, client="wayfair", product="ecommerce")
+    base = service.insert_ontology({"data_json": client_doc, "audit_status": "approved"})["ontology"]
+    app1 = service.insert_ontology({"data_json": client_doc, "app": "2091769930437988353", "audit_status": "approved"})["ontology"]
+    app2 = service.insert_ontology({"data_json": client_doc, "app": "app_2", "audit_status": "approved"})["ontology"]
+    assert base["app"] == "" and app1["app"] == "2091769930437988353" and app2["app"] == "app_2"
+    # Same (client, product, app, name) still conflicts.
+    with pytest.raises(OntologyError) as caught:
+        service.insert_ontology({"data_json": client_doc, "app": "2091769930437988353"})
+    assert caught.value.code == "ONTOLOGY_NAME_CONFLICT"
+    # List default returns app='' only; specific app returns that app; app=all returns all.
+    assert [i["ontology_id"] for i in service.list_ontologies(client="wayfair")["items"]] == [base["ontology_id"]]
+    assert [i["ontology_id"] for i in service.list_ontologies(app="2091769930437988353")["items"]] == [app1["ontology_id"]]
+    assert len(service.list_ontologies(client="wayfair", app="all")["items"]) == 3
+    # Scheme A get: omitted app works; matching app works; wrong app returns 404.
+    assert service.get_ontology(app1["ontology_id"])["ontology"]["app"] == "2091769930437988353"
+    assert service.get_ontology(app1["ontology_id"], app="2091769930437988353")["ontology"]["ontology_id"] == app1["ontology_id"]
+    assert service.get_ontology(app1["ontology_id"], view="document")["app"] == "2091769930437988353"
+    for wrong in ("", "app_2"):
+        with pytest.raises(OntologyError) as caught:
+            service.get_ontology(app1["ontology_id"], app=wrong)
+        assert caught.value.http_status == 404
+    # Scheme A update/update_status: omitted app preserves app; same app works; changed app returns 409.
+    updated = service.update_ontology(app1["ontology_id"], {"revision": 1, "data_json": dict(client_doc, description="v2"), "audit_status": "approved"})["ontology"]
+    assert updated["app"] == "2091769930437988353" and updated["revision"] == 2
+    status_ok = service.update_ontology_status(app1["ontology_id"], {"revision": 2, "status": "inactive", "app": "2091769930437988353"})["ontology"]
+    assert status_ok["revision"] == 3 and status_ok["app"] == "2091769930437988353"
+    for payload in ({"revision": 3, "app": "app_2"}, {"revision": 3, "app": "", "status": "active"},
+                    {"revision": 3, "app": "app_2", "data_json": client_doc}):
+        with pytest.raises(OntologyError) as caught:
+            service.update_ontology(app1["ontology_id"], payload)
+        assert caught.value.code == "ONTOLOGY_SCOPE_IMMUTABLE"
+    with pytest.raises(OntologyError) as caught:
+        service.update_ontology_status(app1["ontology_id"], {"revision": 3, "status": "active", "app": "app_2"})
+    assert caught.value.code == "ONTOLOGY_SCOPE_IMMUTABLE"
+    with pytest.raises(OntologyError) as caught:
+        service.update_ontology(app1["ontology_id"], {"revision": 3, "app": "2091769930437988353"})
+    assert caught.value.http_status == 400
+    # Scheme A delete: wrong app returns 404 without deleting; omitted or matching deletes; wrong app on deleted still 404.
+    with pytest.raises(OntologyError) as caught:
+        service.delete_ontology(app1["ontology_id"], 3, app="app_2")
+    assert caught.value.http_status == 404
+    assert service.get_ontology(app1["ontology_id"])["ontology"]["del_flag"] == 0
+    deleted = service.delete_ontology(app1["ontology_id"], 3, app="2091769930437988353")
+    assert deleted["deleted"] is True and deleted["ontology"]["app"] == "2091769930437988353"
+    with pytest.raises(OntologyError) as caught:
+        service.delete_ontology(app1["ontology_id"], app="app_2")
+    assert caught.value.http_status == 404
+    assert service.delete_ontology(app2["ontology_id"])["deleted"] is True
+
+
+def test_app_six_layer_select_fallback_and_validation_errors(doc, service):
+    g = service.insert_ontology({"data_json": dict(doc, name="global"), "audit_status": "approved"})["ontology"]
+    ind = service.insert_ontology({"data_json": dict(doc, product="ecommerce", name="ind"), "audit_status": "approved"})["ontology"]
+    cli = service.insert_ontology({"data_json": dict(doc, client="wayfair", name="cli"), "audit_status": "approved"})["ontology"]
+    cp = service.insert_ontology({"data_json": dict(doc, client="wayfair", product="ecommerce", name="cp"), "audit_status": "approved"})["ontology"]
+    ac = service.insert_ontology({"data_json": dict(doc, client="wayfair", name="ac"), "app": "app1", "audit_status": "approved"})["ontology"]
+    acp = service.insert_ontology({"data_json": dict(doc, client="wayfair", product="ecommerce", name="acp"), "app": "app1", "audit_status": "approved"})["ontology"]
+    # Other app row must never participate in app1 or client-only select.
+    service.insert_ontology({"data_json": dict(doc, client="wayfair", product="ecommerce", name="other"), "app": "app2", "audit_status": "approved"})
+
+    # Omitted app ignores all app rows.
+    r0 = service.select_ontology("wayfair", "ecommerce")
+    assert (r0["scope"], r0["fallback"], r0["ontology"]["ontology_id"], r0["request"]["app"]) == ("client_product", False, cp["ontology_id"], "")
+
+    # 6-layer cascade for app1.
+    expected = [
+        ("app_client_product", False, acp["ontology_id"]),
+        ("app_client", True, ac["ontology_id"]),
+        ("client_product", True, cp["ontology_id"]),
+        ("client", True, cli["ontology_id"]),
+        ("industry", True, ind["ontology_id"]),
+        ("global", True, g["ontology_id"]),
+    ]
+    for scope, fallback, oid in expected:
+        res = service.select_ontology("wayfair", "ecommerce", app="app1")
+        assert (res["scope"], res["fallback"], res["ontology"]["ontology_id"], res["request"]["app"]) == (scope, fallback, oid, "app1")
+        service.delete_ontology(oid)
+    assert service.select_ontology("wayfair", "ecommerce", app="app1")["scope"] == "none"
+
+    # Validation: app without client, or app='all' outside list.
+    for fn in (
+        lambda: service.insert_ontology({"data_json": doc, "app": "app1"}),
+        lambda: service.insert_ontology({"data_json": dict(doc, client="wayfair"), "app": "all"}),
+        lambda: service.select_ontology("", "ecommerce", app="app1"),
+        lambda: service.select_ontology("wayfair", "ecommerce", app="all"),
+        lambda: service.list_ontologies(client="", app="app1"),
+        lambda: service.get_ontology(g["ontology_id"], app="all"),
+        lambda: service.delete_ontology(g["ontology_id"], app="all"),
+        lambda: service.update_ontology(g["ontology_id"], {"revision": 1, "status": "inactive", "app": "all"}),
+    ):
+        with pytest.raises(OntologyError) as caught:
+            fn()
+        assert caught.value.http_status == 400

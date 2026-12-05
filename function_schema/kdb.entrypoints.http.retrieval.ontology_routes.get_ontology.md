@@ -6,11 +6,11 @@
 
 ## Inputs
 
-body.ontology_id；query的view=full/document/outline默认full、include_deleted默认false、audit_status默认approved，可传pending/rejected/all。 service经Depends(get_service)注入。
+body.ontology_id、可选body.app（不传不限制，传错返404，不接受all）；query的view=full/document/outline默认full、include_deleted默认false、audit_status默认approved，可传pending/rejected/all。 service经Depends(get_service)注入。
 
 ## Outputs
 
-默认只返回未删且approved的记录；审核与软删筛选独立，all仅放开审核条件，不满足返回404。full含元数据、文档、del_flag、document_bytes；document顶层含ontology_id/status/audit_status/revision/document；outline含作用域、两个状态、版本、更新时间、类/属性和计数。非法view或审核筛选400。
+默认只返回未删且approved的记录；审核与软删筛选独立，all仅放开审核条件，app不匹配或审核/软删不满足返回404。full含元数据（含app）、文档、del_flag、document_bytes；document顶层含ontology_id/app/status/audit_status/revision/document；outline含作用域（含app）、两个状态、版本、更新时间、类/属性和计数。非法view/app或审核筛选400。
 
 ## SQL
 

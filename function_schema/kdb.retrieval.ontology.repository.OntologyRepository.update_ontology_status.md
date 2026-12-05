@@ -14,7 +14,7 @@ ontology_id、revision；status与audit_status为可选字符串/None，service�
 
 ## SQL
 
-实际表：`dops_ontology`；DDL 来源：[建表](../migrations/20261117_ontology.sql)与[审核状态迁移](../migrations/20261118_ontology_review_status.sql)及[字段改名迁移](../migrations/20261118_ontology_status_rename.sql)。仅 PRIMARY(id)、uk_ontology_id 唯一，不建业务唯一索引。
+实际表：`dops_ontology`；DDL 来源：[建表](../migrations/20261117_ontology.sql)、[审核状态迁移](../migrations/20261118_ontology_review_status.sql)、[字段改名迁移](../migrations/20261118_ontology_status_rename.sql)与[APP作用域迁移](../migrations/20261206_ontology_app.sql)。仅 PRIMARY(id)、uk_ontology_id 唯一，不建业务唯一索引。
 
 ```sql
 UPDATE dops_ontology SET status=COALESCE(%s,status),audit_status=COALESCE(%s,audit_status),

@@ -2,15 +2,15 @@
 
 ## Signature
 
-`OntologyService.list_ontologies(self, client=None, product=None, status=None, q=None, deep=False, include_deleted=False, page=1, page_size=DEFAULT_PAGE_SIZE, audit_status='approved') -> dict`
+`OntologyService.list_ontologies(self, client=None, product=None, status=None, q=None, deep=False, include_deleted=False, page=1, page_size=DEFAULT_PAGE_SIZE, audit_status='approved', app=None) -> dict`
 
 ## Inputs
 
-client/product可选，未传不过滤、空串只取公用；status可选active/inactive。audit_status默认approved，可传pending/rejected/all；include_deleted=false；q可选、deep=0/1；page>=1，page_size=1..100默认100。所有HTTP筛选和分页位于query。
+client/product可选，未传不过滤、空串只取公用；app可选，未传或空串只查app=''，传具体值只查对应APP，传all返回全部；显式client=''且app非空返回400；status可选active/inactive。audit_status默认approved，可传pending/rejected/all；include_deleted=false；q可选、deep=0/1；page>=1，page_size=1..100默认100。所有HTTP筛选和分页位于query。
 
 ## Outputs
 
-success/message/total/page/page_size/items。列表项包含两个状态与元数据，不加载文档。默认未删且approved，status缺省不过滤；all在service转为仓储None。COUNT与分页使用相同条件。分页类型/范围由service统一校验，失败400/请求参数不合法；数据库故障不能伪装成空列表。
+success/message/total/page/page_size/items。列表项包含app、两个状态与元数据，不加载文档。默认app=''、未删且approved，status缺省不过滤；app='all'及audit_status='all'在service转为仓储None。COUNT与分页使用相同条件。分页类型/范围与app组合由service统一校验，失败400；数据库故障不能伪装成空列表。
 
 ## SQL
 

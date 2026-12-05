@@ -52,7 +52,7 @@ KDB_OFFLINE_OUTPUT_DIR=/absolute/path/to/test-output ./run_offline_tests.sh -q -
 
 测试项数表示离线断言（含参数化用例），不是生产日志中约 1000 条请求的重放。生产配对回放、真实模型质量、后端可用性必须单独记录。
 
-业务本体的校验、schema 产物、SQL 参数/异常/事务、服务、HTTP 与克隆 CLI 均进入默认离线回归；HTTP 覆盖8条动词路径、body ID/revision 校验、100条默认分页、写响应meta、结构化响应模型，以及代理前缀下按tag返回400/422；审核/启停/软删的12种组合、默认查询过滤、显式待审及all筛选、统一更新入口仅改状态时正文保持不变、空更新/null正文拒绝、audit_status接口/响应/OpenAPI命名、插入时逐条指定审核结果和正文修改后重新未审核：
+业务本体的校验、schema 产物、SQL 参数/异常/事务、服务、HTTP 与克隆 CLI 均进入默认离线回归；HTTP 覆盖8条动词路径、body ID/revision/app 校验、100条默认分页、写响应meta、结构化响应模型，以及代理前缀下按tag返回400/422；APP 维度隔离与 6 层回落、方案 A 的 get/update/delete `app` 校验、审核/启停/软删的12种组合、默认查询过滤、显式待审及all筛选、统一更新入口仅改状态时正文保持不变、空更新/null正文拒绝、audit_status接口/响应/OpenAPI命名、插入时逐条指定审核结果和正文修改后重新未审核：
 
 ```bash
 ./run_offline_tests.sh --group explicit tests/retrieval/ontology -q

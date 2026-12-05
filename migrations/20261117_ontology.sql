@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS `dops_ontology` (
   `ontology_id`  CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对外稳定ID（UUID4 hex）',
   `client`       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '客户编码；空串=公用',
   `product`      VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '行业/产品线编码；空串=不限',
+  `app`          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '应用ID（rf_app_info.id）；空串=不限/客户级',
   `name`         VARCHAR(255) NOT NULL COMMENT '本体名称，投影自 data_json；参与业务键判重',
   `alias_name`   JSON NOT NULL COMMENT '别名数组，投影自 data_json',
   `description`  VARCHAR(2048) NOT NULL DEFAULT '' COMMENT '一句话说明，投影自 data_json',
@@ -15,8 +16,8 @@ CREATE TABLE IF NOT EXISTS `dops_ontology` (
   `del_flag`     TINYINT NOT NULL DEFAULT 0 COMMENT '0正常；1已删',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_ontology_id` (`ontology_id`),
-  KEY `idx_scope_name` (`client`,`product`,`name`,`del_flag`),
-  KEY `idx_scope_status` (`client`,`product`,`status`,`audit_status`,`del_flag`),
+  KEY `idx_scope_name` (`client`,`product`,`app`,`name`,`del_flag`),
+  KEY `idx_scope_status` (`client`,`product`,`app`,`status`,`audit_status`,`del_flag`),
   KEY `idx_update_time` (`update_time`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='客户业务本体（一行=一套完整本体）';

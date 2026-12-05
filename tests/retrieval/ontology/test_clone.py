@@ -49,3 +49,18 @@ def test_clone_accepts_audit_status_argument(doc, service, capsys):
     created = json.loads(capsys.readouterr().out)["ontology"]
     assert created["audit_status"] == "rejected" and created["status"] == "inactive"
     assert "review_status" not in created
+
+
+def test_clone_supports_source_and_target_app(doc, service, capsys):
+    doc.update(client="wayfair", product="ecommerce")
+    service.insert_ontology({"data_json": doc, "app": "app1", "audit_status": "approved"})
+    app_args = ["--source-client", "wayfair", "--source-product", "ecommerce", "--source-app", "app1",
+                "--target-client", "wayfair", "--target-app", "app2"]
+    assert main(app_args + ["--dry-run"], service=service) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["app"] == "app2"
+    assert main(app_args, service=service) == 0
+    created = json.loads(capsys.readouterr().out)["ontology"]
+    assert created["client"] == "wayfair" and created["app"] == "app2"
+    assert main(ARGS + ["--target-app", "all"], service=service) == 4
+    assert main(ARGS + ["--source-app", "app1"], service=service) == 4

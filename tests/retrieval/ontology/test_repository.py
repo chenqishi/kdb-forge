@@ -31,11 +31,11 @@ def test_list_score_where_and_pagination_parameter_order(sql):
     repo.list_ontologies(client="wayfair", status="active", q=q, limit=20, offset=40)
     count_sql, count_params = cursor.execute.call_args_list[-2].args
     page_sql, params = cursor.execute.call_args_list[-1].args
-    assert count_params == ("wayfair", "active", "approved", "%a!!!%!_%", "%a!!!%!_%", "%a!!!%!_%")
+    assert count_params == ("wayfair", "", "active", "approved", "%a!!!%!_%", "%a!!!%!_%", "%a!!!%!_%")
     assert params == (q, q, "a!!!%!_%", "%a!!!%!_%", *count_params, 20, 40)
     assert page_sql.count("%s") == len(params)
     assert "q_score` DESC" in page_sql and "`data_json`" not in page_sql
-    assert "`del_flag` = 0" in count_sql
+    assert "`del_flag` = 0" in count_sql and "`app` = %s" in count_sql
     conn.commit.assert_not_called()
     conn.close.assert_called_once()
 
@@ -47,20 +47,21 @@ def test_list_empty_filters_and_deep_is_additional_or_match(sql):
     assert " OR CAST(`data_json` AS CHAR) LIKE" in sql_text
     assert "`del_flag` = 0" not in sql_text
     assert "`product` = %s" not in sql_text
-    assert params[4] == ""
-    repo.list_ontologies(include_deleted=True, audit_status=None)
+    assert params[4] == "" and params[5] == ""
+    repo.list_ontologies(include_deleted=True, audit_status=None, app=None)
     assert "WHERE 1=1" in cursor.execute.call_args.args[0]
 
 
 def test_insert_and_duplicate_check_share_transaction(doc, sql):
     repo, _, conn, cursor = sql
     vd = validate_document(doc)
-    oid = repo.insert_ontology(vd, "inactive")
+    oid = repo.insert_ontology(vd, "inactive", app="2091769930437988353")
     assert len(oid) == 32
     calls = cursor.execute.call_args_list
     assert calls[-2].args[0].endswith("FOR UPDATE")
-    assert calls[-2].args[1] == ("", "", vd.name)
+    assert calls[-2].args[1] == ("", "", "2091769930437988353", vd.name)
     assert calls[-1].args[1][0] == oid
+    assert calls[-1].args[1][3] == "2091769930437988353"
     assert calls[-1].args[1][-2:] == ("inactive", "pending")
     conn.start_transaction.assert_called_once_with(isolation_level="REPEATABLE READ")
     conn.commit.assert_called_once()
@@ -84,10 +85,10 @@ def test_put_checks_new_name_excluding_self_and_binds_version(doc, sql):
     repo, _, _, cursor = sql
     oid = "b" * 32
     doc["name"] = "new"
-    assert repo.update_ontology_document(oid, 5, validate_document(doc), "inactive") == 1
+    assert repo.update_ontology_document(oid, 5, validate_document(doc), "inactive", app="app1") == 1
     check, params = cursor.execute.call_args_list[-2].args
-    assert "`ontology_id` <> %s" in check
-    assert params == ("", "", "new", oid)
+    assert "`ontology_id` <> %s" in check and "`app` = %s" in check
+    assert params == ("", "", "app1", "new", oid)
     update, params = cursor.execute.call_args.args
     assert params[-4:] == ("inactive", "pending", oid, 5)
     assert "`revision` = `revision` + 1" in update
@@ -159,22 +160,41 @@ def test_resolve_sql_filters_and_parameter_order(sql):
     repo, _, _, cursor = sql
     repo.select_ontology("wayfair", "ecommerce", "named")
     statement, params = cursor.execute.call_args.args
-    assert params == ("wayfair", "wayfair", "ecommerce", "ecommerce", "wayfair", "ecommerce", "named")
+    assert params == ("wayfair", "wayfair", "", "", "wayfair", "wayfair", "ecommerce", "ecommerce", "wayfair", "ecommerce", "named")
     assert "`status` = 'active'" in statement and statement.endswith("LIMIT 1")
     assert "`audit_status` = 'approved'" in statement and "`del_flag` = 0" in statement
+    assert "`app` = ''" in statement
     assert "`id` DESC" in statement
     repo.select_ontology("wayfair", "", None)
-    assert cursor.execute.call_args.args[1] == ("wayfair", "wayfair", "", "", "wayfair", "", "wayfair")
+    assert cursor.execute.call_args.args[1] == ("wayfair", "wayfair", "", "", "wayfair", "wayfair", "", "", "wayfair", "", "wayfair")
+    repo.select_ontology("wayfair", "ecommerce", "named", app="app1")
+    statement, params = cursor.execute.call_args.args
+    assert "((`app` = %s AND `client` = %s) OR `app` = '')" in statement
+    assert params == ("wayfair", "wayfair", "app1", "app1", "wayfair", "wayfair", "ecommerce", "ecommerce", "wayfair", "app1", "wayfair", "ecommerce", "named")
+
+
+def test_delete_sql_binds_optional_app_and_revision(sql):
+    repo, _, conn, cursor = sql
+    assert repo.delete_ontology("c" * 32, 3, app="app1") == 1
+    statement, params = cursor.execute.call_args.args
+    assert "`app` = %s" in statement and "`revision` = %s" in statement
+    assert params == ("c" * 32, "app1", 3)
+    assert repo.delete_ontology("c" * 32, None) == 1
+    statement, params = cursor.execute.call_args.args
+    assert "`app` = %s" not in statement and "`revision` = %s" not in statement
+    assert params == ("c" * 32,)
+    assert conn.commit.call_count == 2
 
 
 def test_json_mapping_and_millisecond_time():
     assert _load_json(b'["x"]', []) == ["x"]
     assert _load_json({"a": 1}, {}) == {"a": 1}
-    raw = dict(ontology_id="a" * 32, client="", product="", name="test", alias_name='["x"]',
+    raw = dict(ontology_id="a" * 32, client="", product="", app="app1", name="test", alias_name='["x"]',
                description="", status="active", audit_status="approved", revision=2, create_time=datetime(2026, 1, 1, microsecond=123456),
                update_time=datetime(2026, 1, 1), del_flag=0, data_json='{"name":"test"}')
     row = to_row(raw)
     assert row.create_time == "2026-01-01 00:00:00.123"
+    assert row.app == "app1"
     assert row.data_json == {"name": "test"}
     assert row.audit_status == "approved"
 
@@ -187,7 +207,7 @@ def test_review_filter_is_shared_by_count_and_page(sql):
         page, page_params = cursor.execute.call_args_list[-1].args
         assert ("`audit_status` = %s" in count) == (review is not None)
         assert count.split(" WHERE ")[1] == page.split(" WHERE ")[1].split(" ORDER BY ")[0]
-        assert params == (() if review is None else (review,))
+        assert params == (("",) if review is None else ("", review))
         assert page_params[:-2] == params
 
 

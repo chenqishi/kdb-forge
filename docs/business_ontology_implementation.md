@@ -13,8 +13,8 @@ HTTP 请求由现有检索应用接收，依次经过请求模型、路由、业
 | [validation.py](../src/kdb/retrieval/ontology/validation.py) / [models.py](../src/kdb/retrieval/ontology/models.py) | 文档结构、大小、名称、字段组合及跨节点引用校验，生成存储投影 |
 | [repository.py](../src/kdb/retrieval/ontology/repository.py) | 参数化 SQL、连接管理、事务判重、版本条件更新、搜索与选取 |
 | [schema.py](../src/kdb/retrieval/ontology/schema.py) / [ontology.schema.json](../src/kdb/retrieval/ontology/ontology.schema.json) | 共享枚举和限制；从 Pydantic 模型生成、核对 JSON Schema |
-| [ontology_clone.py](../src/kdb/entrypoints/cli/tools/ontology_clone.py) | 直接调用 service，复制源文档到目标客户作用域 |
-| [建表](../migrations/20261117_ontology.sql) / [审核字段迁移](../migrations/20261118_ontology_review_status.sql) / [字段改名](../migrations/20261118_ontology_status_rename.sql) | 创建或升级唯一业务表 `dops_ontology` |
+| [ontology_clone.py](../src/kdb/entrypoints/cli/tools/ontology_clone.py) | 直接调用 service，复制源文档到目标客户或应用作用域 |
+| [建表](../migrations/20261117_ontology.sql) / [审核字段迁移](../migrations/20261118_ontology_review_status.sql) / [字段改名](../migrations/20261118_ontology_status_rename.sql) / [APP 作用域迁移](../migrations/20261206_ontology_app.sql) | 创建或升级唯一业务表 `dops_ontology` |
 | [resources/ontology](../resources/ontology/) | 全局、行业、客户三份完整示例文档及 HTTP 验收脚本 |
 
 现有 [routes.py](../src/kdb/entrypoints/http/retrieval/routes.py) 只增加本体路由的导入与注册，保留原有 12 个操作。对应函数的 Inputs、Outputs、SQL 契约位于 [function_schema](../function_schema/)，文件名前缀为 `kdb.retrieval.ontology`、`kdb.entrypoints.http.retrieval.ontology` 和 `kdb.entrypoints.cli.tools.ontology_clone`。
@@ -39,20 +39,21 @@ service 与 repository 的公开操作使用以下名称；失败后按ID回查�
 |---|---|
 | `id` / `ontology_id` | 自增物理主键 / UUID4 hex 对外标识；分别有主键和唯一索引 |
 | `client/product/name/alias_name/description` | 从校验后的文档生成的五个投影列，用于筛选、判重和列表展示 |
+| `app` | 应用级作用域列（取值 `rf_app_info.id` 字符串），默认值空串，不放入 `data_json`，不可修改；非空时 `client` 不能为空 |
 | `status` | `active` 启用或 `inactive` 停用；创建默认 active，与审核状态独立 |
 | `audit_status` | `pending` 未审核、`approved` 通过、`rejected` 驳回；创建默认 pending |
 | `revision` | 创建为 1；成功替换、切换状态或首次软删时加 1 |
 | `del_flag` | 0 正常、1 已删除；软删保留整篇文档 |
 | `create_time/update_time` | 毫秒精度时间；对外格式为 `YYYY-MM-DD HH:mm:ss.SSS` |
-| 三个普通索引 | `(client,product,name,del_flag)`、`(client,product,status,audit_status,del_flag)`、`(update_time,id)` |
+| 三个普通索引 | `(client,product,app,name,del_flag)`、`(client,product,app,status,audit_status,del_flag)`、`(update_time,id)` |
 
-业务键是 `(client, product, name)`。数据库没有该业务键的唯一约束或生成列；插入及整篇替换都在同一写事务内，以 `SELECT ... FOR UPDATE` 检查未删除行，待审、驳回和停用记录同样占用业务键。新建表使用 MySQL 5.7 和 8.0 均支持的 `utf8mb4_unicode_ci`；已有表保留其排序规则，业务名称判重按实际数据库排序规则执行。文档内部名称的比较另用 NFKC + casefold。
+业务键是 `(client, product, app, name)`。数据库没有该业务键的唯一约束或生成列；插入及整篇替换都在同一写事务内，以 `SELECT ... FOR UPDATE` 检查未删除行，待审、驳回和停用记录同样占用业务键。新建表使用 MySQL 5.7 和 8.0 均支持的 `utf8mb4_unicode_ci`；已有表保留其排序规则，业务名称判重按实际数据库排序规则执行。文档内部名称的比较另用 NFKC + casefold。
 
 每次写入显式开启 REPEATABLE READ 事务，成功 commit，异常 rollback，最后分别关闭游标和连接。MySQL 1213 死锁整笔重试一次；仍失败或锁等待超时返回 503。插入遇到 1062 时重新生成一次 UUID。共享连接器按进程懒加载，沿用大小为 5 的连接池，每次操作设置 `utf8mb4`。连接配置来自 `KDB_MYSQL_CONFIG`，缺省使用项目配置路径。
 
 这些判重约束依赖接口的事务逻辑，直接绕过接口写表不会获得同样的业务保护。写入成功后，service 会另行读取该行组装响应；写入和回查不是一个包含响应快照的事务。
 
-升级旧表先运行审核字段迁移，再运行字段改名迁移，最后启动新代码。初次增加审核字段时默认pending，原draft转inactive并revision+1；已有review_status的表直接改列名为audit_status，保留所有审核结果、文档、ID、版本、时间及软删标记，索引也使用新列名。两个脚本可按顺序重跑，不重置审核结果或重新创建旧列。新建表直接具有audit_status和对应作用域索引。
+升级旧表依次运行审核字段迁移、字段改名迁移和 [APP 作用域迁移](../migrations/20261206_ontology_app.sql)，最后启动新代码。新增 `app` 列默认空串，同步重建 `idx_scope_name` 和 `idx_scope_status`，已有行自动归属 `app=''`，保留全部审核结果、文档、ID、版本、时间及软删标记。脚本可重复执行。新建表直接具有 `app`、`audit_status` 及对应作用域索引。
 
 ## 文档校验顺序
 
@@ -74,18 +75,18 @@ service 与 repository 的公开操作使用以下名称；失败后按ID回查�
 
 | 操作 | 处理过程 |
 |---|---|
-| `POST /insert_ontology` | 校验文档 → 事务判重 → 插入 → 回查元数据；返回 201，不带完整文档 |
-| `POST /get_ontology` | 默认只返回未软删且approved的记录；支持full/document/outline，可显式筛选pending/rejected/all，软删筛选独立 |
-| `POST /list_ontologies` | 按作用域、启停状态、审核状态、关键词和删除标记筛选，默认未删且approved，分页返回元数据；查询投影不加载整篇文档 |
-| `POST /update_ontology` | 统一更新：不传data_json时只改指定启停/审核状态；传正文时校验完整文档、禁止改作用域、事务判重；两种方式都校验revision并回meta |
-| `POST /update_ontology_status` | 保留原有启停入口，status必填，不接受audit_status；委托update_ontology，仅改启停而保留正文和审核结果 |
-| `POST /delete_ontology` | 软删除；revision 可选；已删除行重复调用成功，版本不再增加；不存在返回 404 |
-| `POST /select_ontology` | 从 active、approved、未删除行中选出一个符合优先级的本体；不合并文档 |
-| `GET /ontology_meta` | 返回结构版本、枚举和限制，不创建数据库连接 |
+| `POST /insert_ontology` | 校验 `app`、状态和文档（`app` 非空时 `client` 不能为空，不接受 `all`） → 事务判重 → 插入 → 回查元数据；返回 201，不带完整文档 |
+| `POST /get_ontology` | 默认只返回未软删且 approved 的记录；可选 body.`app` 不传不限制、传错返 404（不接受 `all`）；支持 full/document/outline，可显式筛选 pending/rejected/all，软删筛选独立 |
+| `POST /list_ontologies` | 按作用域（`app` 缺省只查 `app=''`，传具体值查单个 APP，传 `all` 查全部）、启停状态、审核状态、关键词和删除标记筛选，默认未删且 approved，分页返回元数据；查询投影不加载整篇文档 |
+| `POST /update_ontology` | 统一更新：不传 data_json 时只改指定启停/审核状态；传正文时校验完整文档、禁止改 `(client,product,app)`、在同 `(client,product,app)` 下事务判重；body.`app` 不传保持原值，显式传不同值返回 409；两种方式都校验 revision 并回 meta |
+| `POST /update_ontology_status` | 保留原有启停入口，status 必填，可选 body.`app`（不传保持原值，传不同值返回 409），不接受 audit_status；委托 update_ontology，仅改启停而保留正文和审核结果 |
+| `POST /delete_ontology` | 软删除；revision 与 `app` 可选（`app` 不传不限制，传错返回 404 且不删除）；已删除行匹配时重复调用成功，版本不再增加；不存在返回 404 |
+| `POST /select_ontology` | 从 active、approved、未删除行中按 6 层优先级选出一个本体；不合并文档，其他 APP 行不参与。常用精确查询优先走 `list_ontologies`/`get_ontology`，跨层回落应慎重调用 |
+| `GET /ontology_meta` | 返回结构版本、枚举（含 `app_client_product`/`app_client`）和限制，不创建数据库连接 |
 
-update_ontology、update_ontology_status 的 SQL 条件包含 `ontology_id/revision/del_flag=0`。更新行数为 0 后回查：不存在或已删除返回 404，仍存在则返回 409 和当前 revision。update_ontology 可以修改名称，未指定 status 时沿用当前状态；提供正文且未指定 audit_status 时重置为 pending（未审核），也可显式指定审核结果；未提供正文时只更新传入的状态，另一状态和完整文档不变。空更新400，显式null正文422；不存在/已删仍404。delete_ontology 在已经删除时保持幂等，即使调用方携带旧 revision，也返回已删除结果。
+update_ontology、update_ontology_status 的 SQL 条件包含 `ontology_id/revision/del_flag=0`。更新行数为 0 后回查：不存在或已删除返回 404，仍存在则返回 409 和当前 revision。update_ontology 可以修改名称，未指定 status 时沿用当前状态；提供正文且未指定 audit_status 时重置为 pending（未审核），也可显式指定审核结果；未提供正文时只更新传入的状态，另一状态和完整文档不变。显式传入与当前行不同的 `app` 返回 409 `ONTOLOGY_SCOPE_IMMUTABLE`。空更新 400，显式 null 正文 422；不存在/已删仍 404。delete_ontology 在带 `app` 时 SQL 附带 `app=%s`，并在回查核对 `row.app == app`，不匹配返回 404；已删除且匹配时保持幂等，即使携带旧 revision 也返回已删除结果。
 
-full 包含行元数据、删除标记、完整文档和文档字节数；document 顶层返回 `ontology_id/status/audit_status/revision/document`；outline 返回类、属性名称及各集合计数。列表只返回元数据，不返回 `data_json`。所有写响应和读视图都包含两个状态；详情不满足审核/软删筛选返回404。
+full 包含行元数据（含 `app`）、删除标记、完整文档和文档字节数；document 顶层返回 `ontology_id/app/status/audit_status/revision/document`；outline 返回元数据（含 `app`）、类/属性名称及各集合计数。列表只返回元数据（含 `app`），不返回 `data_json`。所有写响应和读视图都包含 `app` 与两个状态；详情不满足 `app`/审核/软删筛选返回 404。
 
 成功响应采用 `success/message` 加业务字段。错误响应采用 `success=false/code/message/details`：参数错误 400、未找到 404、业务键或版本或作用域冲突 409、文档过大 413、文档校验失败 422、数据库不可用 503、其他存储错误 500。错误处理器按匹配路由的 ontology tag 区分作用范围，其他路径沿用已有处理器。
 
@@ -93,17 +94,17 @@ ID 统一从 body.ontology_id 取得，删除的 revision 也移到 body；get_o
 
 ## 搜索和作用域选取
 
-列表中，未传 client/product 表示不按该字段过滤，传空串表示只取公用作用域。默认只返回未软删且审核通过的记录，audit_status=pending/rejected/all可显式调整；include_deleted与审核筛选相互独立，默认不过滤启停状态。默认每页 100，最多 100。q 匹配名称、说明及别名；deep=1 以 OR 方式额外匹配完整 JSON。`!/%/_` 在 LIKE 查询中转义为字面量。
+列表中，未传 client/product 表示不按该字段过滤，传空串表示只取公用作用域；`app` 缺省或传空串只查 `app=''`（与旧版隔离），传具体值只查对应单个 APP，传 `all` 才返回全部（并通过返回的 `app` 字段区分）；显式传 `client=''` 且 `app` 非空返回 400。默认只返回未软删且审核通过的记录，audit_status=pending/rejected/all 可显式调整；include_deleted 与审核筛选相互独立，默认不过滤启停状态。默认每页 100，最多 100。q 匹配名称、说明及别名；deep=1 以 OR 方式额外匹配完整 JSON。`!/%/_` 在 LIKE 查询中转义为字面量。
 
 关键词排序分值为：名称精确 100、别名精确 90、名称前缀 70、名称包含 50、其他命中 20，再按更新时间和 id 倒序。别名精确匹配使用 JSON_CONTAINS，区分拉丁大小写；别名包含匹配不区分大小写。deep 查询会扫描文档，不使用全文索引。
 
-select_ontology 的优先级为客户行业 → 客户通用 → 行业 → 全局。仅参与请求作用域的 active、approved、未删除行进入候选；可按 name 进一步精确筛选，同层按更新时间及 id 倒序选一行。
+select_ontology 的优先级为应用+客户+产品（`app_client_product`） → 应用+客户（`app_client`） → 客户+产品（`client_product`） → 客户（`client`） → 行业（`industry`） → 全局（`global`）。不接受 `app=all`；传 `app` 时必须同时带 `client`（否则 400），仅该 `app`（同 `client`）和 `app=''` 的 active、approved、未删除行进入候选，其他 APP 的行不参与；可按 name 进一步精确筛选，同层按更新时间及 id 倒序选一行。
 
-只传 client 时，优先该客户 product 为空的通用行；如果只有该客户的行业行，允许选最近更新的一条。`fallback` 严格按选中行的 `(client,product)` 是否等于请求作用域计算。未匹配返回成功响应、`ontology=null`、`scope=none`。`include_document=false` 返回大纲，默认返回选中文档；各层本体不会继承、拼接或补齐。
+只传 client（及可选 app）不传 product 时，优先同层 product 为空的通用行；如果没有，允许选同层最近更新的行业行。`fallback` 严格按选中行的 `(client,product,app)` 是否等于请求作用域计算。未匹配返回成功响应、`ontology=null`、`scope=none`。`include_document=false` 返回大纲，默认返回选中文档；各层本体不会继承、拼接或补齐。日常精确按 APP 获取请优先用 `list_ontologies`/`get_ontology`，跨层回落的 `select_ontology` 应慎重调用。
 
 ## 模板克隆与实际取舍
 
-克隆 CLI 先调用同一 select_ontology 逻辑选源，因此可能选中回落层；随后校验源文档、深拷贝、改写目标 client/product、再次校验，再调用 insert_ontology。默认创建 active + pending，克隆件不继承源的审核结果；dry-run 只解析、校验和输出摘要，不写入。目标 product 未指定时使用请求的 source-product。模板后续修改不自动传播到已克隆客户。
+克隆 CLI 先调用同一 select_ontology 逻辑选源（支持可选 `--source-app`，默认空串），因此可能选中回落层；随后校验源文档、深拷贝、改写目标 client/product、再次校验，再调用 insert_ontology（支持可选 `--target-app`，默认空串）。默认创建 active + pending，克隆件不继承源的审核结果；dry-run 只解析、校验和输出摘要（含 `app`），不写入。目标 product 未指定时使用请求的 source-product。模板后续修改不自动传播到已克隆客户或应用。
 
 对原设计中矛盾或遗漏处，实际采用以下口径：deep 搜索使用额外 OR；client-only 允许客户行业回落；fallback 采用作用域比较公式；写事务显式使用 REPEATABLE READ 并重试一次死锁；归一化补默认值后重新检查文档上限；insert 返回生成 ID 供回查，document 采用独立响应模型，删除结果保留 del_flag。详细说明见 [API 文档中的实现口径](api.md#v8-设计中相互矛盾处的实现口径)。
 

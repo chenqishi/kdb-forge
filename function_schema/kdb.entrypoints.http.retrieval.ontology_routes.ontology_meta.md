@@ -10,7 +10,7 @@
 
 ## Outputs
 
-200 success/message，加schema_version、status_values=active/inactive、audit_status_values=pending/approved/rejected、scope_values、各文档枚举、reserved_fields与limits。audit_status是文档保留字段，extensions豁免不变。不初始化或连接数据库。
+200 success/message，加schema_version、status_values=active/inactive、audit_status_values=pending/approved/rejected、scope_values（含app_client_product/app_client/client_product/client/industry/global/none）、各文档枚举、reserved_fields与limits。audit_status是文档保留字段，extensions豁免不变；app不放入reserved_fields。不初始化或连接数据库。
 
 ## SQL
 

@@ -44,7 +44,7 @@
 | 知识管理与取用 | 入库与更新、知识维护与纠错、查询与结果整理、业务本体管理 | `retrieval`；其中业务本体管理归 `retrieval/ontology` |
 | 语言与内容支撑 | 语言识别、对象读取与上传 | `multilingual`、`shared/storage` |
 
-多模态内容组装与展示归知识管理与取用；挖掘中的多模态处理归知识生产。数据库、模型客户端、配置等通用技术支撑在实现层登记。HTTP/CLI 是能力入口，函数是实现细节，都不单独提升为业务域。客户、行业、全局是本体文档的适用作用域，另由选取规则处理。
+多模态内容组装与展示归知识管理与取用；挖掘中的多模态处理归知识生产。数据库、模型客户端、配置等通用技术支撑在实现层登记。HTTP/CLI 是能力入口，函数是实现细节，都不单独提升为业务域。应用（APP）、客户、行业、全局是本体文档的适用作用域，另由选取规则处理。
 
 ### 业务本体管理的逐层展开
 
@@ -55,7 +55,7 @@
 | 文档维护与查阅 | 创建、整篇替换、软删、列表及三种详情视图；更新采用版本条件，替换不能改变作用域 | [service.py](../src/kdb/retrieval/ontology/service.py)、[更新契约](../function_schema/kdb.retrieval.ontology.service.OntologyService.update_ontology.md) |
 | 定义一致性校验 | 校验结构、大小、名称唯一性、字段组合与引用；通过后生成投影并写入 | [validation.py](../src/kdb/retrieval/ontology/validation.py)、[校验契约](../function_schema/kdb.retrieval.ontology.validation.validate_document.md) |
 | 可用状态管理 | 插入/统一更新处理审核，启停与审核独立、均带版本；默认启用+未审核，正文修改默认重审；默认查询未删且审核通过，业务选取还须启用；所有未删行占业务键 | [更新与审核契约](../function_schema/kdb.retrieval.ontology.service.OntologyService.update_ontology.md)、[删除契约](../function_schema/kdb.retrieval.ontology.service.OntologyService.delete_ontology.md) |
-| 按业务作用域取用 | 客户行业 → 客户通用 → 行业 → 全局，只选一篇启用、审核通过且未删除的文档；客户单维请求有明确回落规则 | [选取契约](../function_schema/kdb.retrieval.ontology.service.OntologyService.select_ontology.md)、[接口规则](api.md#业务本体) |
+| 按业务作用域取用 | 应用+客户+产品 → 应用+客户 → 客户+产品 → 客户 → 行业 → 全局，只选一篇启用、审核通过且未删除的文档，其他 APP 行不参与；日常精确查询优先用列表/详情，跨层回落慎重调用 | [选取契约](../function_schema/kdb.retrieval.ontology.service.OntologyService.select_ontology.md)、[接口规则](api.md#业务本体) |
 | 模板复用 | 选取源文档、整篇复制、改目标作用域、重新校验；默认启用且待审，后续修改不自动传播 | [克隆 CLI](../src/kdb/entrypoints/cli/tools/ontology_clone.py)、[克隆契约](../function_schema/kdb.entrypoints.cli.tools.ontology_clone.main.md) |
 
 当前接入入口为本体 HTTP 与克隆 CLI。现有挖掘、知识入库和查询流程尚未调用该服务把本体规则用于业务处理；本体中记录的 condition/effect 是规则定义，不是已经执行的规则引擎。因此总体图表达本体管理的业务归属，实际调用关系仍以协作表和工程依赖图为准。

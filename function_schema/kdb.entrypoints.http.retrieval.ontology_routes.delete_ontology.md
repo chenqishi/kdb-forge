@@ -6,11 +6,11 @@
 
 ## Inputs
 
-body.ontology_id；body.revision为可选正整数。任意审核/生效状态均可软删。 service经Depends(get_service)注入。
+body.ontology_id；body.revision为可选正整数；body.app为可选字符串（不传不限制，传错返404且不删除，不接受all）。任意审核/生效状态均可软删。 service经Depends(get_service)注入。
 
 ## Outputs
 
-200：deleted=true、ontology meta带del_flag=1和两个原状态；首次软删revision+1，审核/生效状态不变。已删再删message=本体已删除，revision不变，即使携带旧revision。不存在404，未删且版本不符409。
+200：deleted=true、ontology meta带app、del_flag=1和两个原状态；首次软删revision+1，审核/生效状态不变。已删再删且app匹配时message=本体已删除，revision不变，即使携带旧revision。不存在或app不匹配404，非法app 400，未删且版本不符409。
 
 ## SQL
 

@@ -45,7 +45,8 @@ class MySQLRepositoryTests(unittest.TestCase):
             cursor.execute(migration)
             cursor.execute(migration)  # Idempotent migration.
             upgrade = (ROOT / "migrations/20261118_ontology_review_status.sql").read_text() + "\n" + (
-                ROOT / "migrations/20261118_ontology_status_rename.sql").read_text()
+                ROOT / "migrations/20261118_ontology_status_rename.sql").read_text() + "\n" + (
+                ROOT / "migrations/20261206_ontology_app.sql").read_text()
             for _ in range(2):
                 for statement in upgrade.split(";"):
                     if statement.strip():
@@ -80,15 +81,15 @@ class MySQLRepositoryTests(unittest.TestCase):
         finally:
             cursor.close(); conn.close()
 
-    def create(self, client="", product="", name=None, status="active", document=None, audit_status="approved"):
+    def create(self, client="", product="", name=None, status="active", document=None, audit_status="approved", app=""):
         doc = deepcopy(self.doc if document is None else document)
         doc.update(client=client, product=product, name=name or self.prefix)
-        meta = self.service.insert_ontology({"data_json": doc, "status": status, "audit_status": audit_status})["ontology"]
+        meta = self.service.insert_ontology({"data_json": doc, "app": app, "status": status, "audit_status": audit_status})["ontology"]
         self.assertNotIn("data_json", meta)
         return self.service.get_ontology(meta["ontology_id"], audit_status="all")["ontology"]
 
-    def resolve(self, client="", product="", name=None):
-        return self.service.select_ontology(client, product, name or self.prefix)
+    def resolve(self, client="", product="", name=None, app=""):
+        return self.service.select_ontology(client, product, name or self.prefix, app=app)
 
     def assert_error(self, code, fn):
         with self.assertRaises(OntologyError) as caught:
@@ -199,8 +200,8 @@ class MySQLRepositoryTests(unittest.TestCase):
                            "OR JSON_UNQUOTE(data_json->'$.product') != product OR JSON_UNQUOTE(data_json->'$.description') != description "
                            "OR NOT (data_json->'$.alias_name' = alias_name))", (self.prefix,))
             self.assertEqual(cursor.fetchall(), [])
-            cursor.execute("SELECT client,product,name,COUNT(*) AS cnt FROM dops_ontology WHERE name = %s AND del_flag=0 "
-                           "GROUP BY client,product,name HAVING cnt>1", (self.prefix,))
+            cursor.execute("SELECT client,product,app,name,COUNT(*) AS cnt FROM dops_ontology WHERE name = %s AND del_flag=0 "
+                           "GROUP BY client,product,app,name HAVING cnt>1", (self.prefix,))
             self.assertEqual(cursor.fetchall(), [])
         finally:
             cursor.close(); conn.close()
@@ -209,8 +210,8 @@ class MySQLRepositoryTests(unittest.TestCase):
         barrier = threading.Barrier(2)
         local = threading.local()
         class RacingRepository(OntologyRepository):
-            def _check_name(inner, cursor, vd, exclude=None):
-                super()._check_name(cursor, vd, exclude)
+            def _check_name(inner, cursor, vd, app="", exclude=None):
+                super()._check_name(cursor, vd, app, exclude)
                 if not getattr(local, "checked", False):
                     local.checked = True
                     barrier.wait(timeout=10)
@@ -336,7 +337,8 @@ class MySQLRepositoryTests(unittest.TestCase):
                            "AND COLUMN_NAME IN ('review_status','audit_status')", (table,))
             self.assertEqual(cursor.fetchall(), [{"COLUMN_NAME": "audit_status", "COLUMN_DEFAULT": "pending", "IS_NULLABLE": "NO"}])
             cursor.execute("SHOW INDEX FROM `" + table + "` WHERE Key_name='idx_scope_status'")
-            self.assertEqual([r["Column_name"] for r in cursor.fetchall()], ["client", "product", "status", "audit_status", "del_flag"])
+            self.assertEqual([r["Column_name"] for r in cursor.fetchall()],
+                             ["client", "product", "app", "status", "audit_status", "del_flag"])
         finally:
             cursor.execute("DROP TABLE IF EXISTS `" + table + "`")
             conn.commit()
@@ -378,6 +380,55 @@ class MySQLRepositoryTests(unittest.TestCase):
             cursor.execute("DROP TABLE IF EXISTS `" + table + "`")
             conn.commit()
             cursor.close(); conn.close()
+
+    def test_app_column_migration_preserves_rows_and_is_idempotent(self):
+        table = "ontology_app_mig_" + uuid4().hex
+        conn = self.connector.get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute("CREATE TABLE `" + table + "` LIKE dops_ontology")
+            cursor.execute("ALTER TABLE `" + table + "` DROP INDEX idx_scope_name, DROP INDEX idx_scope_status, "
+                           "DROP COLUMN app, "
+                           "ADD INDEX idx_scope_name (client,product,name,del_flag), "
+                           "ADD INDEX idx_scope_status (client,product,status,audit_status,del_flag)")
+            cursor.execute("INSERT INTO `" + table + "` (ontology_id,client,product,name,alias_name,data_json,status,audit_status) "
+                           "VALUES (%s,%s,%s,%s,%s,%s,'active','approved')",
+                           (uuid4().hex, self.client, "ecommerce", self.prefix, "[]", json.dumps(self.doc)))
+            conn.commit()
+            migration = (ROOT / "migrations/20261206_ontology_app.sql").read_text().replace("dops_ontology", table)
+            for _ in range(2):
+                for statement in migration.split(";"):
+                    if statement.strip():
+                        cursor.execute(statement)
+                        if cursor.with_rows:
+                            cursor.fetchall()
+                conn.commit()
+            cursor.execute("SELECT app FROM `" + table + "`")
+            self.assertEqual(cursor.fetchall(), [{"app": ""}])
+            cursor.execute("SHOW INDEX FROM `" + table + "` WHERE Key_name='idx_scope_name'")
+            self.assertEqual([r["Column_name"] for r in cursor.fetchall()], ["client", "product", "app", "name", "del_flag"])
+            cursor.execute("SHOW INDEX FROM `" + table + "` WHERE Key_name='idx_scope_status'")
+            self.assertEqual([r["Column_name"] for r in cursor.fetchall()],
+                             ["client", "product", "app", "status", "audit_status", "del_flag"])
+        finally:
+            cursor.execute("DROP TABLE IF EXISTS `" + table + "`")
+            conn.commit()
+            cursor.close(); conn.close()
+
+    def test_app_scope_crud_list_and_six_layer_select(self):
+        base = self.create(self.client, "ecommerce")
+        app1 = self.create(self.client, "ecommerce", app="2091769930437988353")
+        app2 = self.create(self.client, "ecommerce", app="app_other")
+        self.assert_error("ONTOLOGY_NAME_CONFLICT", lambda: self.create(self.client, "ecommerce", app="2091769930437988353"))
+        self.assertEqual(self.repo.list_ontologies(client=self.client)[1], 1)
+        self.assertEqual(self.repo.list_ontologies(app="2091769930437988353")[1], 1)
+        self.assertEqual(self.repo.list_ontologies(client=self.client, app=None)[1], 3)
+        self.assertEqual(self.resolve(self.client, "ecommerce", app="2091769930437988353")["ontology"]["ontology_id"], app1["ontology_id"])
+        self.assertEqual(self.resolve(self.client, "ecommerce")["ontology"]["ontology_id"], base["ontology_id"])
+        self.assert_error("ONTOLOGY_NOT_FOUND", lambda: self.service.delete_ontology(app1["ontology_id"], 1, app="app_other"))
+        self.service.delete_ontology(app1["ontology_id"], 1, app="2091769930437988353")
+        self.assertEqual(self.resolve(self.client, "ecommerce", app="2091769930437988353")["ontology"]["ontology_id"], base["ontology_id"])
+        self.assertEqual(self.resolve(self.client, "ecommerce", app="app_other")["ontology"]["ontology_id"], app2["ontology_id"])
 
 
 if __name__ == "__main__":

@@ -18,7 +18,9 @@ from .ontology_models import (DeleteOntologyRequest, DetailResponse, DocumentRes
                               MutationResponse, OntologyErrorBody, SelectOntologyRequest, SelectResponse,
                               OntologyStatus, AuditFilter, UpdateOntologyRequest, UpdateOntologyStatusRequest)
 
-ScopeQuery = Annotated[Optional[str], Query(max_length=64, pattern=r"^([a-z0-9][a-z0-9_.-]{0,63})?$")]
+ScopeQuery = Annotated[Optional[str], Query(max_length=64, pattern=schema.SCOPE_CODE_PATTERN)]
+AppQuery = Annotated[Optional[str], Query(max_length=64, pattern=schema.SCOPE_CODE_PATTERN,
+                                          description="默认只查客户/公用级(app='')；传具体应用ID只查该APP；传all返回全部")]
 
 
 def get_service() -> OntologyService:
@@ -33,10 +35,10 @@ def get_ontology(body: GetOntologyRequest, view: Literal["full", "document", "ou
                  include_deleted: bool = False,
                  audit_status: Annotated[AuditFilter, Query(description="默认仅审核通过；pending/rejected筛选待审/驳回，all查看所有审核状态")] = "approved",
                  service: OntologyService = Depends(get_service)):
-    return service.get_ontology(body.ontology_id, view, include_deleted, audit_status)
+    return service.get_ontology(body.ontology_id, view, include_deleted, audit_status, app=body.app)
 
 
-def list_ontologies(client: ScopeQuery = None, product: ScopeQuery = None,
+def list_ontologies(client: ScopeQuery = None, product: ScopeQuery = None, app: AppQuery = None,
                     status: Optional[OntologyStatus] = None,
                     q: Optional[str] = None, deep: Annotated[int, Query(ge=0, le=1)] = 0,
                     include_deleted: bool = False,
@@ -46,7 +48,7 @@ def list_ontologies(client: ScopeQuery = None, product: ScopeQuery = None,
                     service: OntologyService = Depends(get_service)):
     return service.list_ontologies(client=client, product=product, status=status, q=q.strip() if q else None,
                         deep=bool(deep), include_deleted=include_deleted, page=page, page_size=page_size,
-                        audit_status=audit_status)
+                        audit_status=audit_status, app=app)
 
 
 def update_ontology(body: UpdateOntologyRequest, service: OntologyService = Depends(get_service)):
@@ -59,7 +61,7 @@ def update_ontology_status(body: UpdateOntologyStatusRequest, service: OntologyS
 
 def delete_ontology(body: DeleteOntologyRequest,
                     service: OntologyService = Depends(get_service)):
-    return service.delete_ontology(body.ontology_id, body.revision)
+    return service.delete_ontology(body.ontology_id, body.revision, app=body.app)
 
 
 def select_ontology(body: SelectOntologyRequest, service: OntologyService = Depends(get_service)):

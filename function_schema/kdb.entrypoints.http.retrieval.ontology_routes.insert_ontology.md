@@ -6,11 +6,11 @@
 
 ## Inputs
 
-完整body.data_json（对象或JSON对象字符串）；status=active/inactive，默认active；audit_status=pending/approved/rejected，默认pending。投影字段只能来自文档，不能放在请求外层。 service经Depends(get_service)注入。
+完整body.data_json（对象或JSON对象字符串）；可选body.app（字符串，取值rf_app_info.id，默认空串，非空时data_json.client不能为空，不接受all）；status=active/inactive，默认active；audit_status=pending/approved/rejected，默认pending。投影字段只能来自文档，app不放入data_json。 service经Depends(get_service)注入。
 
 ## Outputs
 
-201（service返回dict）：success/message/ontology元数据，包含ID、作用域、名称、status、audit_status、revision=1、document_bytes和时间，不返回data_json。先校验状态及文档，再事务判重插入并按生成ID回查；所有未软删行占业务键，同键409含已有ID、两个状态及revision。
+201（service返回dict）：success/message/ontology元数据，包含ID、client/product/app作用域、名称、status、audit_status、revision=1、document_bytes和时间，不返回data_json。先校验app、状态及文档，再事务按(client,product,app,name)判重插入并按生成ID回查；所有未软删行占业务键，同键409含已有ID、两个状态及revision。app非空但client为空或app=all返回400。
 
 ## SQL
 

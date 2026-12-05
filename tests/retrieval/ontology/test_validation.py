@@ -65,6 +65,14 @@ def test_audit_status_is_row_control_except_inside_extensions(doc):
     assert validate_document(doc).document["extensions"]["audit_status"] == "domain-specific"
 
 
+def test_app_is_rejected_at_document_root_but_allowed_in_llm_hints(doc):
+    doc["app"] = "2091769930437988353"
+    assert_issue(doc, "unknown_field", "app")
+    del doc["app"]
+    doc["llm_hints"] = {"app": "hint-value"}
+    assert validate_document(doc).document["llm_hints"]["app"] == "hint-value"
+
+
 def test_casefold_duplicate_class_attribute_enum_and_alias(doc):
     node = doc["object_types"][0]
     node["name"] = "Ｏｒｄｅｒ"

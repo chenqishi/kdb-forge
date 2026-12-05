@@ -16,7 +16,8 @@ STATUS_VALUES = ("active", "inactive")
 AUDIT_STATUS_VALUES = ("pending", "approved", "rejected")
 DEFAULT_STATUS = "active"
 DEFAULT_AUDIT_STATUS = "pending"
-SCOPE_VALUES = ("client_product", "client", "industry", "global", "none")
+SCOPE_CODE_PATTERN = r"^([a-z0-9][a-z0-9_.-]{0,63})?$"
+SCOPE_VALUES = ("app_client_product", "app_client", "client_product", "client", "industry", "global", "none")
 RESERVED_FIELD_ORDER = ("id", "ontology_id", "status", "audit_status", "revision", "create_time",
                         "update_time", "del_flag")
 RESERVED_FIELDS = frozenset(RESERVED_FIELD_ORDER)

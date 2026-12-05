@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 _LOCK = threading.Lock()
 _CONNECTOR = None
 TABLE = "`%s`" % TABLE_NAME
-META_COLUMNS = ("`ontology_id`, `client`, `product`, `name`, `alias_name`, `description`, "
+META_COLUMNS = ("`ontology_id`, `client`, `product`, `app`, `name`, `alias_name`, `description`, "
                 "`status`, `audit_status`, `revision`, `create_time`, `update_time`")
 FULL_COLUMNS = "`id`, " + META_COLUMNS + ", `del_flag`, `data_json`"
 
@@ -40,6 +40,7 @@ class OntologyRow:
     ontology_id: str
     client: str
     product: str
+    app: str
     name: str
     alias_name: List[str]
     description: str
@@ -69,9 +70,9 @@ def fmt_dt(value) -> str:
 def to_row(raw: Dict[str, Any]) -> OntologyRow:
     return OntologyRow(
         ontology_id=raw["ontology_id"], client=raw["client"] or "", product=raw["product"] or "",
-        name=raw["name"], alias_name=_load_json(raw["alias_name"], []), description=raw["description"] or "",
-        status=raw["status"], audit_status=raw["audit_status"], revision=int(raw["revision"]),
-        create_time=fmt_dt(raw["create_time"]),
+        app=raw["app"] or "", name=raw["name"], alias_name=_load_json(raw["alias_name"], []),
+        description=raw["description"] or "", status=raw["status"], audit_status=raw["audit_status"],
+        revision=int(raw["revision"]), create_time=fmt_dt(raw["create_time"]),
         update_time=fmt_dt(raw["update_time"]), del_flag=int(raw.get("del_flag", 0)),
         data_json=_load_json(raw.get("data_json"), {}))
 
@@ -157,10 +158,10 @@ class OntologyRepository:
         rows = self._read("SELECT %s FROM %s WHERE `ontology_id` = %%s" % (FULL_COLUMNS, TABLE), (ontology_id,))
         return to_row(rows[0]) if rows else None
 
-    def _check_name(self, cursor, vd, exclude=None):
+    def _check_name(self, cursor, vd, app: str = "", exclude=None):
         sql = ("SELECT `ontology_id`, `status`, `audit_status`, `revision` FROM " + TABLE +
-               " WHERE `client` = %s AND `product` = %s AND `name` = %s AND `del_flag` = 0")
-        params = [vd.client, vd.product, vd.name]
+               " WHERE `client` = %s AND `product` = %s AND `app` = %s AND `name` = %s AND `del_flag` = 0")
+        params = [vd.client, vd.product, app, vd.name]
         if exclude is not None:
             sql += " AND `ontology_id` <> %s"
             params.append(exclude)
@@ -174,17 +175,17 @@ class OntologyRepository:
                                   "revision": int(existing["revision"])}])
 
     def insert_ontology(self, vd: ValidatedDocument, status: str,
-                        audit_status: str = DEFAULT_AUDIT_STATUS) -> str:
+                        audit_status: str = DEFAULT_AUDIT_STATUS, app: str = "") -> str:
         def insert(cursor):
-            self._check_name(cursor, vd)
+            self._check_name(cursor, vd, app)
             for attempt in range(2):
                 ontology_id = uuid4().hex
                 try:
                     cursor.execute(
-                        "INSERT INTO " + TABLE + " (`ontology_id`, `client`, `product`, `name`, "
+                        "INSERT INTO " + TABLE + " (`ontology_id`, `client`, `product`, `app`, `name`, "
                         "`alias_name`, `description`, `data_json`, `status`, `audit_status`) "
-                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                        (ontology_id, vd.client, vd.product, vd.name, compact_json(vd.alias_name),
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        (ontology_id, vd.client, vd.product, app, vd.name, compact_json(vd.alias_name),
                          vd.description, compact_json(vd.document), status, audit_status))
                     return ontology_id
                 except Exception as exc:
@@ -193,9 +194,9 @@ class OntologyRepository:
         return self._tx(insert)
 
     def update_ontology_document(self, ontology_id: str, revision: int, vd: ValidatedDocument, status: str,
-                                 audit_status: str = DEFAULT_AUDIT_STATUS) -> int:
+                                 audit_status: str = DEFAULT_AUDIT_STATUS, app: str = "") -> int:
         def replace(cursor):
-            self._check_name(cursor, vd, exclude=ontology_id)
+            self._check_name(cursor, vd, app, exclude=ontology_id)
             cursor.execute(
                 "UPDATE " + TABLE + " SET `name` = %s, `alias_name` = %s, `description` = %s, "
                 "`data_json` = %s, `status` = %s, `audit_status` = %s, `revision` = `revision` + 1, "
@@ -216,11 +217,14 @@ class OntologyRepository:
             return cursor.rowcount
         return self._tx(update)
 
-    def delete_ontology(self, ontology_id: str, revision: Optional[int]) -> int:
+    def delete_ontology(self, ontology_id: str, revision: Optional[int], app: Optional[str] = None) -> int:
         def delete(cursor):
             sql = ("UPDATE " + TABLE + " SET `del_flag` = 1, `revision` = `revision` + 1, "
                    "`update_time` = CURRENT_TIMESTAMP(3) WHERE `ontology_id` = %s AND `del_flag` = 0")
             params = (ontology_id,)
+            if app is not None:
+                sql += " AND `app` = %s"
+                params += (app,)
             if revision is not None:
                 sql += " AND `revision` = %s"
                 params += (revision,)
@@ -230,10 +234,10 @@ class OntologyRepository:
 
     def list_ontologies(self, client=None, product=None, status=None, q=None, deep=False,
              include_deleted=False, limit=DEFAULT_PAGE_SIZE, offset=0,
-             audit_status="approved") -> Tuple[List[OntologyRow], int]:
+             audit_status="approved", app="") -> Tuple[List[OntologyRow], int]:
         where = [] if include_deleted else ["`del_flag` = 0"]
         params = []
-        for column, value in (("client", client), ("product", product), ("status", status),
+        for column, value in (("client", client), ("product", product), ("app", app), ("status", status),
                               ("audit_status", audit_status)):
             if value is not None:
                 where.append("`%s` = %%s" % column)
@@ -266,12 +270,18 @@ class OntologyRepository:
             return [to_row(row) for row in cursor.fetchall()], total
         return self._read_call(read)
 
-    def select_ontology(self, client: str, product: str, name: Optional[str]) -> Optional[OntologyRow]:
+    def select_ontology(self, client: str, product: str, name: Optional[str], app: str = "") -> Optional[OntologyRow]:
         sql = ("SELECT " + FULL_COLUMNS +
-               ", ((`client` = %s AND %s != '') * 2 + (`product` = %s AND %s != '')) AS `scope_rank` "
+               ", ((`client` = %s AND %s != '' AND `app` = %s AND %s != '') * 4 "
+               "+ (`client` = %s AND %s != '') * 2 + (`product` = %s AND %s != '')) AS `scope_rank` "
                "FROM " + TABLE + " WHERE `del_flag` = 0 AND `status` = 'active' AND `audit_status` = 'approved' "
                "AND (`client` = %s OR `client` = '')")
-        params = [client, client, product, product, client]
+        params = [client, client, app, app, client, client, product, product, client]
+        if app:
+            sql += " AND ((`app` = %s AND `client` = %s) OR `app` = '')"
+            params.extend((app, client))
+        else:
+            sql += " AND `app` = ''"
         # The documented client-only request can fall back to that client's latest industry row.
         if client and not product:
             sql += " AND (`product` = %s OR `client` = %s)"
