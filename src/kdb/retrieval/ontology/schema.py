@@ -7,6 +7,19 @@ from .models import CARDINALITIES, DATA_TYPES, ITEM_TYPES, SEVERITIES, OntologyD
 
 SCHEMA_VERSION = "1.0"
 TABLE_NAME = "dops_ontology"
+NODE_TABLE_NAME = "dops_ontology_node"
+NODE_TYPES = ("object_type", "relation", "value_set", "rule", "term", "manifest")
+BUSINESS_NODE_TYPES = ("object_type", "relation", "value_set", "rule", "term")
+USAGE_VALUES = ("retrieval", "answer_context", "answer_policy", "routing", "modeling")
+DEFAULT_USAGES_BY_NODE_TYPE = {
+    "object_type": ("retrieval", "answer_context"),
+    "term": ("retrieval", "answer_context"),
+    "value_set": ("retrieval", "answer_context"),
+    "rule": ("answer_policy",),
+    "relation": ("answer_context", "modeling"),
+    "manifest": ("modeling",),
+}
+MANIFEST_NODE_KEY = "manifest:__root__"
 MAX_DOCUMENT_BYTES = 1024 * 1024
 WARN_DOCUMENT_BYTES = 200 * 1024
 MAX_ERRORS = 50

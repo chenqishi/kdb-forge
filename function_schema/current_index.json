@@ -1,5 +1,5 @@
 {
-  "contract_count": 580,
+  "contract_count": 584,
   "modules": [
     {
       "source_file": "scripts/scheduled/chat_mining.sh",
@@ -114,6 +114,15 @@
         {
           "symbol": "insert_data_to_search_index",
           "schema_file": "function_schema/kdb.entrypoints.cli.index_upload.insert_data_to_search_index.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/entrypoints/cli/tools/ontology_backfill_nodes.py",
+      "contracts": [
+        {
+          "symbol": "main",
+          "schema_file": "function_schema/kdb.entrypoints.cli.tools.ontology_backfill_nodes.main.md"
         }
       ]
     },
@@ -2276,6 +2285,33 @@
         {
           "symbol": "module",
           "schema_file": "function_schema/kdb.retrieval.ontology.models.module.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ontology/node_repository.py",
+      "contracts": [
+        {
+          "symbol": "module",
+          "schema_file": "function_schema/kdb.retrieval.ontology.node_repository.module.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ontology/node_service.py",
+      "contracts": [
+        {
+          "symbol": "module",
+          "schema_file": "function_schema/kdb.retrieval.ontology.node_service.module.md"
+        }
+      ]
+    },
+    {
+      "source_file": "src/kdb/retrieval/ontology/nodes.py",
+      "contracts": [
+        {
+          "symbol": "module",
+          "schema_file": "function_schema/kdb.retrieval.ontology.nodes.module.md"
         }
       ]
     },

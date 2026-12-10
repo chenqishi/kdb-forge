@@ -24,8 +24,12 @@ def test_retrieval_keeps_all_twelve_post_routes():
         "/modify_knowledge",
     }
     actual = {route.path for route in service.app.routes if "POST" in getattr(route, "methods", ())}
-    assert actual == expected | {"/insert_ontology", "/get_ontology", "/list_ontologies",
-                                 "/update_ontology", "/update_ontology_status", "/delete_ontology", "/select_ontology"}
+    assert actual == expected | {
+        "/insert_ontology", "/get_ontology", "/list_ontologies",
+        "/update_ontology", "/update_ontology_status", "/delete_ontology", "/select_ontology",
+        "/list_ontology_nodes", "/get_ontology_node", "/upsert_ontology_node",
+        "/audit_ontology_nodes", "/delete_ontology_node", "/search_ontology_nodes",
+    }
 
 
 def test_service_lifespan_constructs_both_real_factory_roles(monkeypatch):

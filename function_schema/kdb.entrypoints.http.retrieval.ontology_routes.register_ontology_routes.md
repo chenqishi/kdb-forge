@@ -10,11 +10,11 @@
 
 ## Outputs
 
-注册8条动词式路径：POST /insert_ontology、/get_ontology、/list_ontologies、/update_ontology、/update_ontology_status、/delete_ontology、/select_ontology，GET /ontology_meta；insert为201，其余成功200。注册OntologyError/RequestValidationError处理器，按request.scope中的route.tags是否包含ontology判定扁平错误信封，与URL或代理前缀无关；其他路径委托原同步/异步处理器或默认detail形态。不启动服务，不初始化连接，不改变原12条路由。
+注册8条既有整篇动词式路径（POST /insert_ontology、/get_ontology、/list_ontologies、/update_ontology、/update_ontology_status、/delete_ontology、/select_ontology，GET /ontology_meta）与6条细粒度节点路径（POST /list_ontology_nodes、/get_ontology_node、/upsert_ontology_node、/audit_ontology_nodes、/delete_ontology_node、/search_ontology_nodes）；insert为201，其余成功200。注册OntologyError/RequestValidationError处理器，按request.scope中的route.tags是否包含ontology判定扁平错误信封，与URL或代理前缀无关；其他路径委托原同步/异步处理器或默认detail形态。不启动服务，不初始化连接，不改变原12条检索路由与8条既有本体路由对外契约。
 
 ## SQL
 
-无直接 SQL，经 service → repository；复用 dops_ontology 与共享 MySQL 连接池。
+无直接 SQL，经 service/node_service → node_repository/repository；写入收拢至 dops_ontology_node 并在同事务汇总刷新 dops_ontology，复用共享 MySQL 连接池。
 
 ## Source
 

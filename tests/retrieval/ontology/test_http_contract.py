@@ -125,7 +125,9 @@ def test_meta_route_openapi_and_no_database_dependency():
     assert {key: set(value) for key, value in spec["paths"].items()} == {
         "/ontology_meta": {"get"}, **{path: {"post"} for path in
         ("/select_ontology", "/list_ontologies", "/insert_ontology", "/get_ontology",
-         "/update_ontology", "/update_ontology_status", "/delete_ontology")}}
+         "/update_ontology", "/update_ontology_status", "/delete_ontology",
+         "/list_ontology_nodes", "/get_ontology_node", "/upsert_ontology_node",
+         "/audit_ontology_nodes", "/delete_ontology_node", "/search_ontology_nodes")}}
     for operations in spec["paths"].values():
         for operation in operations.values():
             assert operation["tags"] == ["ontology"]

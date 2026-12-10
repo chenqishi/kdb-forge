@@ -28,6 +28,7 @@ def test_new_modules_parse_as_python39():
     paths = list((ROOT / "src/kdb/retrieval/ontology").glob("*.py"))
     paths += list((ROOT / "src/kdb/entrypoints/http/retrieval").glob("ontology*.py"))
     paths.append(ROOT / "src/kdb/entrypoints/cli/tools/ontology_clone.py")
+    paths.append(ROOT / "src/kdb/entrypoints/cli/tools/ontology_backfill_nodes.py")
     for path in paths:
         ast.parse(path.read_text(), filename=str(path), feature_version=(3, 9))
 

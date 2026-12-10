@@ -8,13 +8,13 @@ HTTP 请求由现有检索应用接收，依次经过请求模型、路由、业
 
 | 位置 | 已实现职责 |
 |---|---|
-| [ontology_routes.py](../src/kdb/entrypoints/http/retrieval/ontology_routes.py) / [ontology_models.py](../src/kdb/entrypoints/http/retrieval/ontology_models.py) | 注册 8 个操作，检查请求参数，定义响应模型及错误处理 |
-| [service.py](../src/kdb/retrieval/ontology/service.py) | 创建、替换、状态切换、删除、详情、列表、作用域选择；组装返回视图 |
-| [validation.py](../src/kdb/retrieval/ontology/validation.py) / [models.py](../src/kdb/retrieval/ontology/models.py) | 文档结构、大小、名称、字段组合及跨节点引用校验，生成存储投影 |
-| [repository.py](../src/kdb/retrieval/ontology/repository.py) | 参数化 SQL、连接管理、事务判重、版本条件更新、搜索与选取 |
-| [schema.py](../src/kdb/retrieval/ontology/schema.py) / [ontology.schema.json](../src/kdb/retrieval/ontology/ontology.schema.json) | 共享枚举和限制；从 Pydantic 模型生成、核对 JSON Schema |
-| [ontology_clone.py](../src/kdb/entrypoints/cli/tools/ontology_clone.py) | 直接调用 service，复制源文档到目标客户或应用作用域 |
-| [建表](../migrations/20261117_ontology.sql) / [审核字段迁移](../migrations/20261118_ontology_review_status.sql) / [字段改名](../migrations/20261118_ontology_status_rename.sql) / [APP 作用域迁移](../migrations/20261206_ontology_app.sql) | 创建或升级唯一业务表 `dops_ontology` |
+| [ontology_routes.py](../src/kdb/entrypoints/http/retrieval/ontology_routes.py) / [ontology_models.py](../src/kdb/entrypoints/http/retrieval/ontology_models.py) | 注册 8 个既有整篇接口 + 6 个细粒度节点接口，检查请求参数，定义响应模型及错误处理 |
+| [service.py](../src/kdb/retrieval/ontology/service.py) / [node_service.py](../src/kdb/retrieval/ontology/node_service.py) | 整篇接口写路径收拢至节点真值源；新增单节点增改、逐条/批量审核、列表与检索服务 |
+| [validation.py](../src/kdb/retrieval/ontology/validation.py) / [models.py](../src/kdb/retrieval/ontology/models.py) / [nodes.py](../src/kdb/retrieval/ontology/nodes.py) | 整篇与单节点校验、整篇拆解、跨引用检查、旧表汇总聚合及节点混合检索排序 |
+| [node_repository.py](../src/kdb/retrieval/ontology/node_repository.py) / [repository.py](../src/kdb/retrieval/ontology/repository.py) | `dops_ontology_node` 唯一写真值源、同事务旧表汇总同步、逐条审核与作用域节点查询；兼容旧表只读查询 |
+| [schema.py](../src/kdb/retrieval/ontology/schema.py) / [ontology.schema.json](../src/kdb/retrieval/ontology/ontology.schema.json) | 共享枚举（含 `NODE_TYPES` / `USAGE_VALUES`）和限制；从 Pydantic 模型生成、核对 JSON Schema |
+| [ontology_clone.py](../src/kdb/entrypoints/cli/tools/ontology_clone.py) / [ontology_backfill_nodes.py](../src/kdb/entrypoints/cli/tools/ontology_backfill_nodes.py) | 模板克隆 CLI 与存量 `dops_ontology` → `dops_ontology_node` 无损幂等回填 CLI |
+| [建表](../migrations/20261117_ontology.sql) / [审核字段迁移](../migrations/20261118_ontology_review_status.sql) / [字段改名](../migrations/20261118_ontology_status_rename.sql) / [APP 作用域迁移](../migrations/20261206_ontology_app.sql) / [节点主表迁移](../migrations/20261210_ontology_node.sql) | 维护兼容汇总表 `dops_ontology` 与细粒度真值主表 `dops_ontology_node` |
 | [resources/ontology](../resources/ontology/) | 全局、行业、客户三份完整示例文档及 HTTP 验收脚本 |
 
 现有 [routes.py](../src/kdb/entrypoints/http/retrieval/routes.py) 只增加本体路由的导入与注册，保留原有 12 个操作。对应函数的 Inputs、Outputs、SQL 契约位于 [function_schema](../function_schema/)，文件名前缀为 `kdb.retrieval.ontology`、`kdb.entrypoints.http.retrieval.ontology` 和 `kdb.entrypoints.cli.tools.ontology_clone`。
@@ -33,7 +33,11 @@ service 与 repository 的公开操作使用以下名称；失败后按ID回查�
 
 ## 存储及事务
 
-只有 **1 张业务表 `dops_ontology`**。一行保存一套完整本体，`data_json` 是 MySQL JSON 列；类、属性、关系、枚举、规则和术语均保存在文档内。
+写入所有权已收拢至细粒度主表 **`dops_ontology_node`**（1 行 = 1 个独立节点：`object_type` / `relation` / `value_set` / `rule` / `term` / `manifest`，自带 `node_id`、`ontology_id`、`(client,product,app)`、`data_json`、`usages`、`scenes`、`content_hash`、独立 `status`/`audit_status`/`revision`）。旧表 **`dops_ontology`** 作为同事务自动聚合生成的整篇兼容汇总快照保留，确保既有 8 个整篇接口对外零感知，并为后续平滑淘汰旧表打好基础。
+
+所有写路径（包括既有整篇接口 `insert_ontology`/`update_ontology`/`update_ontology_status`/`delete_ontology` 与新节点接口 `upsert_ontology_node`/`audit_ontology_nodes`/`delete_ontology_node`）均在同一个 `REPEATABLE READ` 事务内先写 `dops_ontology_node`，再调用 `_materialize_legacy_row` 汇总刷新 `dops_ontology`：整篇替换时按 `(ontology_id, node_key)` 与 `content_hash` 做增量 Diff，未变更节点保留已有审核状态与 `usages`/`scenes`；汇总旧表时若 `manifest` 启用且过审且存在闭合的已过审业务对象，仅汇总已过审闭合子集，避免泄露待审/驳回节点。
+
+旧表 `dops_ontology` 汇总列口径保持不变：
 
 | 字段或索引 | 实际用途 |
 |---|---|

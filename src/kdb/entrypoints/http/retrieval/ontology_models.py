@@ -182,3 +182,143 @@ class MetaResponse(_Success):
     severities: List[str]
     reserved_fields: List[str]
     limits: Dict[str, int]
+
+
+NodeID = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{32}$", description="本体节点标识，32位小写十六进制 UUID")]
+NodeType = Literal["object_type", "relation", "value_set", "rule", "term", "manifest"]
+BusinessNodeType = Literal["object_type", "relation", "value_set", "rule", "term"]
+UsageType = Literal["retrieval", "answer_context", "answer_policy", "routing", "modeling"]
+
+
+class GetOntologyNodeRequest(_Request):
+    node_id: NodeID
+    app: Optional[ScopeCode] = Field(default=None, description="可选应用ID；不传不限制，显式传入不匹配返回404，不接受 all")
+
+
+class UpsertOntologyNodeRequest(_Request):
+    node_type: NodeType
+    data_json: Any
+    client: ScopeCode = ""
+    product: ScopeCode = ""
+    app: ScopeCode = Field(default="", description="应用ID（rf_app_info.id）；非空时 client 不能为空，不接受 all")
+    ontology_id: Optional[OntologyID] = Field(default=None, description="所属本体ID；新建首个节点时可省略由系统生成")
+    ontology_name: Optional[str] = Field(default=None, max_length=255, description="新建首个非manifest节点时的默认本体名称")
+    node_id: Optional[NodeID] = Field(default=None, description="更新已有节点时传入")
+    revision: Optional[Revision] = Field(default=None, description="更新已有节点时的乐观锁版本")
+    usages: Optional[List[UsageType]] = Field(default=None, description="消费用途列表；省略按节点类型填默认值")
+    scenes: Optional[List[str]] = Field(default=None, description="业务适用场景标签列表；空列表表示通用")
+    status: Optional[OntologyStatus] = None
+    audit_status: Optional[AuditStatus] = None
+
+
+class AuditOntologyNodeItem(_Request):
+    node_id: NodeID
+    revision: Revision
+    app: Optional[ScopeCode] = None
+    status: Optional[OntologyStatus] = None
+    audit_status: Optional[AuditStatus] = None
+    usages: Optional[List[UsageType]] = None
+    scenes: Optional[List[str]] = None
+
+
+class AuditOntologyNodesRequest(_Request):
+    items: List[AuditOntologyNodeItem] = Field(min_length=1, max_length=100)
+
+
+class DeleteOntologyNodeRequest(_Request):
+    node_id: NodeID
+    revision: Optional[Revision] = None
+    app: Optional[ScopeCode] = None
+    force: bool = False
+
+
+class SearchOntologyNodesRequest(_Request):
+    client: ScopeCode = ""
+    product: ScopeCode = ""
+    app: ScopeCode = Field(default="", description="可选应用ID（rf_app_info.id）；非空时必须同时提供 client，不接受 all")
+    query: str = Field(default="", max_length=2000)
+    name: Optional[str] = Field(default=None, max_length=255)
+    usage: Optional[UsageType] = Field(default="retrieval", description="按消费用途筛选，默认 retrieval；传 null 不过滤")
+    scene: Optional[str] = Field(default=None, max_length=64, description="按业务场景筛选；匹配 scenes 为空或包含该场景的节点")
+    node_types: Optional[List[BusinessNodeType]] = Field(default=None, description="限定业务节点类型")
+    top_k: int = Field(default=40, strict=True, ge=1, le=200)
+    include_linked: bool = True
+
+
+class OntologyNodeMeta(BaseModel):
+    node_id: str
+    ontology_id: str
+    client: str
+    product: str
+    app: str
+    node_type: NodeType
+    node_key: str
+    name: str
+    alias_name: List[str]
+    description: str
+    usages: List[str]
+    scenes: List[str]
+    content_hash: str
+    status: OntologyStatus
+    audit_status: AuditStatus
+    revision: int
+    create_time: str
+    update_time: str
+    del_flag: int
+
+
+class OntologyNodeFull(OntologyNodeMeta):
+    data_json: Dict[str, Any]
+
+
+class NodeDetailResponse(_Success):
+    node: OntologyNodeFull
+
+
+class NodeListResponse(_Success):
+    total: int
+    page: int
+    page_size: int
+    items: List[OntologyNodeMeta]
+
+
+class NodeAuditResponse(_Success):
+    nodes: List[OntologyNodeMeta]
+
+
+class NodeDeleteResponse(_Success):
+    deleted: bool = True
+    node: OntologyNodeMeta
+
+
+class LinkedNodeSummary(BaseModel):
+    node_id: str
+    node_type: str
+    name: str
+    summary: str
+
+
+class SearchedOntologyNode(BaseModel):
+    node_id: str
+    ontology_id: str
+    node_type: BusinessNodeType
+    node_key: str
+    name: str
+    aliases: List[str]
+    strong_aliases: List[str]
+    description: str
+    definition: str
+    usages: List[str]
+    scenes: List[str]
+    score: float
+    match_source: str
+    linked: Optional[List[LinkedNodeSummary]] = None
+
+
+class SearchNodesResponse(_Success):
+    scope: Literal["app_client_product", "app_client", "client_product", "client", "industry", "global", "none"]
+    fallback: bool
+    ontology_id: Optional[str] = None
+    total_candidates: int
+    request: OntologyScope
+    items: List[SearchedOntologyNode]

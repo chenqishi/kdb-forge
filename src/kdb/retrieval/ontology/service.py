@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from .errors import (OntologyError, ONTOLOGY_BAD_REQUEST, ONTOLOGY_NOT_FOUND,
                      ONTOLOGY_REVISION_CONFLICT, ONTOLOGY_SCOPE_IMMUTABLE)
+from .node_repository import OntologyNodeRepository
 from .repository import OntologyRepository
 from .schema import (DEFAULT_PAGE_SIZE, DEFAULT_AUDIT_STATUS, DEFAULT_STATUS, MAX_PAGE_SIZE,
                      AUDIT_STATUS_VALUES, SCOPE_CODE_PATTERN, STATUS_VALUES, WARN_DOCUMENT_BYTES)
@@ -99,8 +100,14 @@ def _warn_size(ontology_id, size):
 
 
 class OntologyService:
-    def __init__(self, repo: OntologyRepository):
+    def __init__(self, repo: OntologyRepository, node_repo: Optional[OntologyNodeRepository] = None):
         self.repo = repo
+        if node_repo is not None:
+            self.node_repo = node_repo
+        elif isinstance(repo, OntologyRepository):
+            self.node_repo = OntologyNodeRepository(repo._connector)
+        else:
+            self.node_repo = None
 
     def _existing(self, ontology_id, include_deleted=False):
         row = self.repo.select_ontology_by_id(ontology_id)
@@ -116,7 +123,10 @@ class OntologyService:
                                 else DEFAULT_AUDIT_STATUS, "audit_status")
         vd = validate_document(_value(body, "data_json"))
         _require_client_for_app(app, vd.client, location="body")
-        ontology_id = self.repo.insert_ontology(vd, status, audit_status, app=app)
+        if self.node_repo is not None:
+            ontology_id = self.node_repo.insert_bundle_document(vd, status, audit_status, app=app)
+        else:
+            ontology_id = self.repo.insert_ontology(vd, status, audit_status, app=app)
         _warn_size(ontology_id, vd.document_bytes)
         return {"success": True, "message": "", "ontology": _meta(self._existing(ontology_id))}
 
@@ -142,11 +152,15 @@ class OntologyService:
                 raise OntologyError(ONTOLOGY_SCOPE_IMMUTABLE, 409, "作用域不可修改，请新建本体",
                                     [{"current": {"client": existing.client, "product": existing.product, "app": existing.app},
                                       "requested": {"client": vd.client, "product": vd.product, "app": target_app}}])
-            count = self.repo.update_ontology_document(
-                ontology_id, _value(body, "revision"), vd,
-                status if status is not None else existing.status,
-                audit_status if audit_status is not None else DEFAULT_AUDIT_STATUS,
-                app=existing.app)
+            next_status = status if status is not None else existing.status
+            next_audit = audit_status if audit_status is not None else DEFAULT_AUDIT_STATUS
+            if self.node_repo is not None:
+                count = self.node_repo.replace_bundle_document(
+                    ontology_id, _value(body, "revision"), vd, next_status, next_audit,
+                    app=existing.app, explicit_audit_status=audit_status)
+            else:
+                count = self.repo.update_ontology_document(
+                    ontology_id, _value(body, "revision"), vd, next_status, next_audit, app=existing.app)
         else:
             if requested_app is not None and requested_app != existing.app:
                 raise OntologyError(ONTOLOGY_SCOPE_IMMUTABLE, 409, "作用域不可修改，请新建本体",
@@ -155,7 +169,10 @@ class OntologyService:
             if status is None and audit_status is None:
                 raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "至少提供 data_json、status 或 audit_status",
                                     [{"path": "body", "reason": "empty_update", "message": "更新内容不能为空"}])
-            count = self.repo.update_ontology_status(ontology_id, _value(body, "revision"), status, audit_status)
+            if self.node_repo is not None:
+                count = self.node_repo.update_bundle_status(ontology_id, _value(body, "revision"), status, audit_status)
+            else:
+                count = self.repo.update_ontology_status(ontology_id, _value(body, "revision"), status, audit_status)
         if not count:
             self._raise_write_conflict(ontology_id)
         if has_document:
@@ -172,7 +189,10 @@ class OntologyService:
 
     def delete_ontology(self, ontology_id: str, revision: Optional[int] = None, app: Optional[str] = None) -> dict:
         expected_app = None if app is None else _app(app, location="body", allow_all=False)
-        count = self.repo.delete_ontology(ontology_id, revision, app=expected_app)
+        if self.node_repo is not None:
+            count = self.node_repo.delete_bundle(ontology_id, revision, app=expected_app)
+        else:
+            count = self.repo.delete_ontology(ontology_id, revision, app=expected_app)
         row = self.repo.select_ontology_by_id(ontology_id)
         if row is None or (expected_app is not None and row.app != expected_app):
             raise OntologyError(ONTOLOGY_NOT_FOUND, 404, "本体不存在或已删除")

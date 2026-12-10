@@ -23,8 +23,12 @@ def test_openapi_matches_business_contract():
     from copy import deepcopy
     actual = deepcopy(service.app.openapi())
     expected = CONTRACT["openapi"]
-    added_paths = {"/insert_ontology", "/get_ontology", "/list_ontologies", "/update_ontology",
-                   "/update_ontology_status", "/delete_ontology", "/select_ontology", "/ontology_meta"}
+    added_paths = {
+        "/insert_ontology", "/get_ontology", "/list_ontologies", "/update_ontology",
+        "/update_ontology_status", "/delete_ontology", "/select_ontology", "/ontology_meta",
+        "/list_ontology_nodes", "/get_ontology_node", "/upsert_ontology_node",
+        "/audit_ontology_nodes", "/delete_ontology_node", "/search_ontology_nodes",
+    }
     assert set(actual["paths"]) == set(expected["paths"]) | added_paths
     for path in added_paths:
         actual["paths"].pop(path)

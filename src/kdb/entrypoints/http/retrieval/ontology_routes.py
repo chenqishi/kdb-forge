@@ -9,22 +9,76 @@ from fastapi.responses import JSONResponse
 
 from kdb.retrieval.ontology import schema
 from kdb.retrieval.ontology.errors import OntologyError, ONTOLOGY_BAD_REQUEST
+from kdb.retrieval.ontology.node_repository import OntologyNodeRepository
+from kdb.retrieval.ontology.node_service import OntologyNodeService
 from kdb.retrieval.ontology.repository import OntologyRepository
 from kdb.retrieval.ontology.service import OntologyService
 from kdb.retrieval.ontology.validation import pydantic_issues
 
-from .ontology_models import (DeleteOntologyRequest, DetailResponse, DocumentResponse, GetOntologyRequest,
-                              InsertOntologyRequest, InsertOntologyResponse, ListResponse, MetaResponse,
-                              MutationResponse, OntologyErrorBody, SelectOntologyRequest, SelectResponse,
-                              OntologyStatus, AuditFilter, UpdateOntologyRequest, UpdateOntologyStatusRequest)
+from .ontology_models import (AuditFilter, AuditOntologyNodesRequest, DeleteOntologyNodeRequest,
+                              DeleteOntologyRequest, DetailResponse, DocumentResponse,
+                              GetOntologyNodeRequest, GetOntologyRequest, InsertOntologyRequest,
+                              InsertOntologyResponse, ListResponse, MetaResponse, MutationResponse,
+                              NodeAuditResponse, NodeDeleteResponse, NodeDetailResponse, NodeListResponse,
+                              NodeType, OntologyErrorBody, OntologyID, OntologyStatus, SearchNodesResponse,
+                              SearchOntologyNodesRequest, SelectOntologyRequest, SelectResponse,
+                              UpdateOntologyRequest, UpdateOntologyStatusRequest, UpsertOntologyNodeRequest,
+                              UsageType)
 
 ScopeQuery = Annotated[Optional[str], Query(max_length=64, pattern=schema.SCOPE_CODE_PATTERN)]
 AppQuery = Annotated[Optional[str], Query(max_length=64, pattern=schema.SCOPE_CODE_PATTERN,
                                           description="默认只查客户/公用级(app='')；传具体应用ID只查该APP；传all返回全部")]
+OntologyIdQuery = Annotated[Optional[str], Query(pattern=r"^[0-9a-f]{32}$")]
 
 
 def get_service() -> OntologyService:
     return OntologyService(OntologyRepository())
+
+
+def get_node_service() -> OntologyNodeService:
+    return OntologyNodeService(OntologyNodeRepository())
+
+
+def list_ontology_nodes(client: ScopeQuery = None, product: ScopeQuery = None, app: AppQuery = None,
+                        ontology_id: OntologyIdQuery = None, node_type: Optional[NodeType] = None,
+                        status: Optional[OntologyStatus] = None,
+                        audit_status: Annotated[AuditFilter, Query(description="默认仅审核通过；pending/rejected/all")] = "approved",
+                        usage: Optional[UsageType] = None, scene: Optional[str] = None, q: Optional[str] = None,
+                        include_deleted: bool = False,
+                        page: Annotated[int, Query(description="页码，从1开始")] = 1,
+                        page_size: Annotated[int, Query(description="每页条数，1至100")] = schema.DEFAULT_PAGE_SIZE,
+                        service: OntologyNodeService = Depends(get_node_service)):
+    return service.list_nodes(
+        client=client, product=product, app=app, ontology_id=ontology_id, node_type=node_type,
+        status=status, audit_status=audit_status, usage=usage, scene=scene, q=q,
+        include_deleted=include_deleted, page=page, page_size=page_size,
+    )
+
+
+def get_ontology_node(body: GetOntologyNodeRequest, include_deleted: bool = False,
+                      audit_status: Annotated[AuditFilter, Query(description="默认仅审核通过；pending/rejected/all")] = "approved",
+                      service: OntologyNodeService = Depends(get_node_service)):
+    return service.get_node(body.node_id, include_deleted=include_deleted, audit_status=audit_status, app=body.app)
+
+
+def upsert_ontology_node(body: UpsertOntologyNodeRequest,
+                         service: OntologyNodeService = Depends(get_node_service)):
+    return service.upsert_node(body)
+
+
+def audit_ontology_nodes(body: AuditOntologyNodesRequest,
+                         service: OntologyNodeService = Depends(get_node_service)):
+    return service.audit_nodes(body)
+
+
+def delete_ontology_node(body: DeleteOntologyNodeRequest,
+                         service: OntologyNodeService = Depends(get_node_service)):
+    return service.delete_node(body.node_id, revision=body.revision, app=body.app, force=body.force)
+
+
+def search_ontology_nodes(body: SearchOntologyNodesRequest,
+                          service: OntologyNodeService = Depends(get_node_service)):
+    return service.search_nodes(**body.model_dump())
 
 
 def insert_ontology(body: InsertOntologyRequest, service: OntologyService = Depends(get_service)):
@@ -113,6 +167,13 @@ def register_ontology_routes(app):
     app.post("/update_ontology", **mutation)(update_ontology)
     app.post("/update_ontology_status", **mutation)(update_ontology_status)
     app.post("/delete_ontology", **mutation)(delete_ontology)
+    app.post("/list_ontology_nodes", response_model=NodeListResponse, **options)(list_ontology_nodes)
+    app.post("/get_ontology_node", response_model=NodeDetailResponse, **options)(get_ontology_node)
+    app.post("/upsert_ontology_node", response_model=NodeDetailResponse, **options)(upsert_ontology_node)
+    app.post("/audit_ontology_nodes", response_model=NodeAuditResponse, **options)(audit_ontology_nodes)
+    app.post("/delete_ontology_node", response_model=NodeDeleteResponse, **options)(delete_ontology_node)
+    app.post("/search_ontology_nodes", response_model=SearchNodesResponse, response_model_exclude_none=True,
+             **options)(search_ontology_nodes)
     app.state.ontology_previous_validation_handler = app.exception_handlers.get(
         RequestValidationError, request_validation_exception_handler)
     app.state.ontology_previous_error_handler = app.exception_handlers.get(OntologyError)
