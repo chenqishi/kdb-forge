@@ -207,6 +207,7 @@ class UpsertOntologyNodeRequest(_Request):
     revision: Optional[Revision] = Field(default=None, description="更新已有节点时的乐观锁版本")
     usages: Optional[List[UsageType]] = Field(default=None, description="消费用途列表；省略按节点类型填默认值")
     scenes: Optional[List[str]] = Field(default=None, description="业务适用场景标签列表；空列表表示通用")
+    parent_node_ids: Optional[List[NodeID]] = Field(default=None, description="显式父节点node_id数组；省略或空列表表示由关系自动推导或为顶点")
     status: Optional[OntologyStatus] = None
     audit_status: Optional[AuditStatus] = None
 
@@ -219,6 +220,7 @@ class AuditOntologyNodeItem(_Request):
     audit_status: Optional[AuditStatus] = None
     usages: Optional[List[UsageType]] = None
     scenes: Optional[List[str]] = None
+    parent_node_ids: Optional[List[NodeID]] = None
 
 
 class AuditOntologyNodesRequest(_Request):
@@ -238,11 +240,15 @@ class SearchOntologyNodesRequest(_Request):
     app: ScopeCode = Field(default="", description="可选应用ID（rf_app_info.id）；非空时必须同时提供 client，不接受 all")
     query: str = Field(default="", max_length=2000)
     name: Optional[str] = Field(default=None, max_length=255)
-    usage: Optional[UsageType] = Field(default="retrieval", description="按消费用途筛选，默认 retrieval；传 null 不过滤")
+    usage: Optional[UsageType] = Field(default="retrieval", description="按单消费用途筛选，默认 retrieval；传 null 不过滤")
+    usages: Optional[List[UsageType]] = Field(default=None, description="多用途 OR 过滤（优先级高于 usage）")
     scene: Optional[str] = Field(default=None, max_length=64, description="按业务场景筛选；匹配 scenes 为空或包含该场景的节点")
     node_types: Optional[List[BusinessNodeType]] = Field(default=None, description="限定业务节点类型")
-    top_k: int = Field(default=40, strict=True, ge=1, le=200)
+    min_level: Optional[int] = Field(default=None, strict=True, ge=0, le=100, description="最小图层级（顶点为0）")
+    max_level: Optional[int] = Field(default=None, strict=True, ge=0, le=100, description="最大图层级（顶点为0）")
+    top_k: int = Field(default=40, strict=True, ge=1, le=1000)
     include_linked: bool = True
+    if_none_match_version: Optional[str] = Field(default=None, max_length=128, description="客户端缓存版本号；命中时返回 not_modified=true")
 
 
 class OntologyNodeMeta(BaseModel):
@@ -258,6 +264,8 @@ class OntologyNodeMeta(BaseModel):
     description: str
     usages: List[str]
     scenes: List[str]
+    parent_node_ids: List[str]
+    hierarchy_level: int
     content_hash: str
     status: OntologyStatus
     audit_status: AuditStatus
@@ -309,7 +317,12 @@ class SearchedOntologyNode(BaseModel):
     description: str
     definition: str
     usages: List[str]
+    retrievable: bool
     scenes: List[str]
+    parent_node_ids: List[str]
+    hierarchy_level: int
+    revision: int
+    content_hash: str
     score: float
     match_source: str
     linked: Optional[List[LinkedNodeSummary]] = None
@@ -319,6 +332,8 @@ class SearchNodesResponse(_Success):
     scope: Literal["app_client_product", "app_client", "client_product", "client", "industry", "global", "none"]
     fallback: bool
     ontology_id: Optional[str] = None
+    bundle_version: Optional[str] = None
+    not_modified: bool = False
     total_candidates: int
     request: OntologyScope
     items: List[SearchedOntologyNode]

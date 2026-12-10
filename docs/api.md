@@ -62,12 +62,12 @@
 | `POST /delete_ontology` | body 中必填 `ontology_id`，可选正整数 `revision`、可选 `app`（不传不限制，传错返回 404 且不删除，不接受 `all`） | 软删，回 `deleted=true` 及含 `app`/`del_flag` 的 meta；重复删除 200/本体已删除 且不再 +1；不存在或 `app` 不匹配返回 404 |
 | `POST /select_ontology` | `client/product/app` 默认空串（`app` 非空时必须同时传 `client`，不接受 `all`），可选精确 `name`、`include_document=true` | 只返回一行、不合并；应用+客户+产品→应用+客户→客户+产品→客户→行业→全局，限 active、approved、未删行，其他 APP 行不参与；无匹配为 200/ontology=null。**该接口带逐层回落，日常精确查询请优先使用 `list_ontologies`/`get_ontology`，不需要跨层回落时应慎重调用** |
 | `GET /ontology_meta` | 无 | 结构版本、状态与作用域枚举（含 `app_client_product`/`app_client`）与上限；不初始化数据库连接 |
-| `POST /list_ontology_nodes` | 可选 `client/product/app/ontology_id/node_type/status/audit_status/usage/scene/q/include_deleted/page/page_size` | 细粒度节点分页查询（支持跨客户全局待审大列表与用途/场景筛选）；默认 `app=''`、`audit_status='approved'`，传 `all` 查全部 |
-| `POST /get_ontology_node` | body 必填 `node_id`，可选 `app`；query 含 `include_deleted/audit_status` | 返回单节点完整 `data_json`、`usages`、`scenes`、`content_hash` 与状态 |
-| `POST /upsert_ontology_node` | `node_type`、`data_json`，可选作用域 `(client,product,app)`、`ontology_id`/`ontology_name`、`node_id`/`revision`、`usages`/`scenes`/`status`/`audit_status` | 单节点新增或更新，自动校验跨引用并在同事务刷新旧表 `dops_ontology` 汇总 |
-| `POST /audit_ontology_nodes` | `items: [{node_id, revision, status?, audit_status?, usages?, scenes?, app?}]`（1–100 条） | 逐条或批量审核/启停/调整用途与场景，单节点乐观锁零冲突，不改 `content_hash`，同事务刷新旧表汇总 |
-| `POST /delete_ontology_node` | `node_id`，可选 `revision`/`app`/`force=false` | 检查同本体内活跃节点依赖后软删节点，同事务刷新旧表汇总 |
-| `POST /search_ontology_nodes` | `client/product/app`、可选 `query`/`name`/`usage='retrieval'`/`scene`/`node_types`/`top_k=40`/`include_linked=true` | 沿用 6 层作用域回落读取已过审活跃节点，支持别名精确命中 + 词法混合排序，返回精炼 `definition`/`strong_aliases`/`linked` 供 LLM 检索与上下文注入 |
+| `POST /list_ontology_nodes` | 可选 `client/product/app/ontology_id/node_type/status/audit_status/usage/scene/min_level/max_level/q/include_deleted/page/page_size` | 细粒度节点分页查询（支持跨客户全局待审大列表、用途/场景与图层级筛选）；默认 `app=''`、`audit_status='approved'`，传 `all` 查全部 |
+| `POST /get_ontology_node` | body 必填 `node_id`，可选 `app`；query 含 `include_deleted/audit_status` | 返回单节点完整 `data_json`、`usages`、`scenes`、`parent_node_ids`、`hierarchy_level`、`content_hash` 与状态 |
+| `POST /upsert_ontology_node` | `node_type`、`data_json`，可选作用域 `(client,product,app)`、`ontology_id`/`ontology_name`、`node_id`/`revision`、`usages`/`scenes`/`parent_node_ids`/`status`/`audit_status` | 单节点新增或更新，校验跨引用、写事务内 BFS 自动重算最短 `hierarchy_level`（顶点=0）并刷新旧表 `dops_ontology` 汇总 |
+| `POST /audit_ontology_nodes` | `items: [{node_id, revision, status?, audit_status?, usages?, scenes?, parent_node_ids?, app?}]`（1–100 条） | 逐条或批量审核/启停/调整用途、场景与父节点，单节点乐观锁零冲突，不改 `content_hash`，同事务重算层级并刷新旧表汇总 |
+| `POST /delete_ontology_node` | `node_id`，可选 `revision`/`app`/`force=false` | 检查同本体内活跃节点依赖后软删节点，同事务重算层级并刷新旧表汇总 |
+| `POST /search_ontology_nodes` | `client/product/app`、可选 `query`/`name`/`usage`/`usages`（多用途 OR）/`scene`/`node_types`/`min_level`/`max_level`/`top_k`（1–1000）/`include_linked=true`/`if_none_match_version` | 沿用 6 层作用域回落读取已过审活跃节点；支持 `bundle_version` 缓存短路、`value_set` 宽枚举防误伤、O(1) 字典拼装 `linked`（含 `term.refers_to` 与显式父节点）并透出 `retrievable`/`hierarchy_level`/`revision`/`content_hash` |
 
 当前insert_ontology按单条记录插入，audit_status属于该条请求；可显式指定，省略时为pending（未审核）。
 

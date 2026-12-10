@@ -8,7 +8,8 @@ from .errors import (OntologyError, ONTOLOGY_BAD_REQUEST, ONTOLOGY_DB_UNAVAILABL
                      ONTOLOGY_NOT_FOUND, ONTOLOGY_REVISION_CONFLICT, ONTOLOGY_SCOPE_IMMUTABLE,
                      ONTOLOGY_VALIDATION_FAILED)
 from .nodes import (ManifestData, OntologyNodeRow, ValidatedNode, aggregate_legacy_document,
-                    compute_content_hash, decompose_document, referenced_node_keys, validate_single_node)
+                    compute_content_hash, compute_hierarchy_levels, decompose_document,
+                    referenced_node_keys, validate_single_node)
 from .repository import (TABLE as LEGACY_TABLE, _db_error, _load_json, escape_like, fmt_dt, get_connector)
 from .schema import (BUSINESS_NODE_TYPES, DEFAULT_AUDIT_STATUS, DEFAULT_PAGE_SIZE, DEFAULT_STATUS,
                      DEFAULT_USAGES_BY_NODE_TYPE, MANIFEST_NODE_KEY, NODE_TABLE_NAME, SCHEMA_VERSION)
@@ -18,8 +19,9 @@ logger = logging.getLogger(__name__)
 NODE_TABLE = "`%s`" % NODE_TABLE_NAME
 NODE_COLUMNS = (
     "`id`, `node_id`, `ontology_id`, `client`, `product`, `app`, `node_type`, `node_key`, "
-    "`name`, `alias_name`, `description`, `data_json`, `usages`, `scenes`, `content_hash`, "
-    "`status`, `audit_status`, `revision`, `create_time`, `update_time`, `del_flag`"
+    "`name`, `alias_name`, `description`, `data_json`, `usages`, `scenes`, `parent_node_ids`, "
+    "`hierarchy_level`, `content_hash`, `status`, `audit_status`, `revision`, "
+    "`create_time`, `update_time`, `del_flag`"
 )
 
 
@@ -39,6 +41,8 @@ def to_node_row(raw: Dict[str, Any]) -> OntologyNodeRow:
         data_json=_load_json(raw["data_json"], {}),
         usages=_load_json(raw["usages"], []),
         scenes=_load_json(raw["scenes"], []),
+        parent_node_ids=_load_json(raw.get("parent_node_ids"), []),
+        hierarchy_level=int(raw.get("hierarchy_level", 0) or 0),
         content_hash=raw["content_hash"],
         status=raw["status"],
         audit_status=raw["audit_status"],
@@ -156,12 +160,13 @@ class OntologyNodeRepository:
                 cursor.execute(
                     "INSERT INTO " + NODE_TABLE + " (`node_id`, `ontology_id`, `client`, `product`, `app`, "
                     "`node_type`, `node_key`, `name`, `alias_name`, `description`, `data_json`, `usages`, "
-                    "`scenes`, `content_hash`, `status`, `audit_status`, `del_flag`) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    "`scenes`, `parent_node_ids`, `hierarchy_level`, `content_hash`, `status`, `audit_status`, `del_flag`) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (node_id, spec["ontology_id"], spec["client"], spec["product"], spec["app"],
                      spec["node_type"], spec["node_key"], spec["name"], compact_json(spec["alias_name"]),
                      spec["description"], compact_json(spec["data_json"]), compact_json(spec["usages"]),
-                     compact_json(spec["scenes"]), spec["content_hash"], spec["status"], spec["audit_status"],
+                     compact_json(spec["scenes"]), compact_json(spec.get("parent_node_ids", [])),
+                     int(spec.get("hierarchy_level", 0)), spec["content_hash"], spec["status"], spec["audit_status"],
                      int(spec.get("del_flag", 0))))
                 return node_id
             except Exception as exc:
@@ -170,10 +175,31 @@ class OntologyNodeRepository:
                 raise
         raise OntologyError(ONTOLOGY_INTERNAL_ERROR, 500, "生成节点标识失败")
 
+    def _recompute_bundle_levels(self, cursor, nodes: Sequence[OntologyNodeRow]) -> int:
+        """Persist only changed hierarchy_level values in one batched CASE UPDATE."""
+        levels = compute_hierarchy_levels(nodes)
+        changed = [(n.node_id, levels[n.node_id]) for n in nodes
+                   if not n.del_flag and n.node_id in levels and levels[n.node_id] != n.hierarchy_level]
+        if not changed:
+            return 0
+        cases = " ".join("WHEN %s THEN %s" for _ in changed)
+        in_clause = ",".join("%s" for _ in changed)
+        params: List[Any] = []
+        for nid, lvl in changed:
+            params.extend((nid, lvl))
+        params.extend(nid for nid, _ in changed)
+        cursor.execute(
+            "UPDATE " + NODE_TABLE + " SET `hierarchy_level` = CASE `node_id` " + cases +
+            " END WHERE `node_id` IN (" + in_clause + ") AND `del_flag` = 0",
+            tuple(params))
+        return len(changed)
+
     def _materialize_legacy_row(self, cursor, ontology_id: str,
                                 expected_legacy_revision: Optional[int] = None) -> int:
-        """Aggregate dops_ontology_node rows of ontology_id into the compatibility dops_ontology row."""
+        """Recompute shortest-path hierarchy levels and aggregate dops_ontology_node into dops_ontology."""
         nodes = self._load_bundle_nodes_for_update(cursor, ontology_id, include_deleted=False)
+        if nodes:
+            self._recompute_bundle_levels(cursor, nodes)
         agg = aggregate_legacy_document(nodes)
         cursor.execute("SELECT `ontology_id`, `revision`, `del_flag` FROM " + LEGACY_TABLE +
                        " WHERE `ontology_id` = %s FOR UPDATE", (ontology_id,))
@@ -400,6 +426,7 @@ class OntologyNodeRepository:
                    ontology_id: Optional[str] = None, node_type: Optional[str] = None,
                    status: Optional[str] = None, audit_status: Optional[str] = "approved",
                    usage: Optional[str] = None, scene: Optional[str] = None, q: Optional[str] = None,
+                   min_level: Optional[int] = None, max_level: Optional[int] = None,
                    include_deleted: bool = False, limit: int = DEFAULT_PAGE_SIZE,
                    offset: int = 0) -> Tuple[List[OntologyNodeRow], int]:
         where: List[str] = [] if include_deleted else ["`del_flag` = 0"]
@@ -415,6 +442,12 @@ class OntologyNodeRepository:
         if scene:
             where.append("(JSON_LENGTH(`scenes`) = 0 OR JSON_CONTAINS(`scenes`, JSON_QUOTE(%s)))")
             params.append(scene)
+        if min_level is not None:
+            where.append("`hierarchy_level` >= %s")
+            params.append(int(min_level))
+        if max_level is not None:
+            where.append("`hierarchy_level` <= %s")
+            params.append(int(max_level))
         score, score_params = "", []
         order = "`update_time` DESC, `id` DESC"
         if q:
@@ -442,12 +475,15 @@ class OntologyNodeRepository:
 
     def select_scope_nodes(self, client: str = "", product: str = "", app: str = "",
                            name: Optional[str] = None, usage: Optional[str] = None,
-                           scene: Optional[str] = None,
-                           node_types: Optional[Sequence[str]] = None) -> Tuple[Optional[OntologyNodeRow], List[OntologyNodeRow], List[OntologyNodeRow]]:
-        """Apply 6-layer scope fallback on dops_ontology_node and return (scope_rep, filtered_nodes, all_approved_nodes)."""
+                           usages: Optional[Sequence[str]] = None, scene: Optional[str] = None,
+                           node_types: Optional[Sequence[str]] = None,
+                           min_level: Optional[int] = None, max_level: Optional[int] = None,
+                           if_none_match_version: Optional[str] = None) -> Dict[str, Any]:
+        """Apply 6-layer scope fallback on dops_ontology_node with version short-circuit and usage/level filtering."""
         def read(cursor):
             sql = (
-                "SELECT `ontology_id`, `client`, `product`, `app`, MAX(`update_time`) AS `max_update`, MAX(`id`) AS `max_id`, "
+                "SELECT `ontology_id`, `client`, `product`, `app`, MAX(`update_time`) AS `max_update`, "
+                "MAX(`id`) AS `max_id`, COUNT(*) AS `approved_count`, "
                 "((`client` = %s AND %s != '' AND `app` = %s AND %s != '') * 4 "
                 "+ (`client` = %s AND %s != '') * 2 + (`product` = %s AND %s != '')) AS `scope_rank` "
                 "FROM " + NODE_TABLE + " WHERE `del_flag` = 0 AND `status` = 'active' AND `audit_status` = 'approved' "
@@ -473,8 +509,19 @@ class OntologyNodeRepository:
             cursor.execute(sql, tuple(params))
             chosen = cursor.fetchone()
             if not chosen:
-                return None, [], []
+                return {"rep": None, "filtered": [], "all_approved": [], "bundle_version": None, "not_modified": False}
             oid = chosen["ontology_id"]
+            max_upd = fmt_dt(chosen["max_update"]) if chosen.get("max_update") is not None else ""
+            bundle_version = "%s:%s:%s" % (oid, max_upd, int(chosen["approved_count"]))
+            rep_stub = OntologyNodeRow(
+                node_id="", ontology_id=oid, client=chosen["client"] or "", product=chosen["product"] or "",
+                app=chosen["app"] or "", node_type="manifest", node_key=MANIFEST_NODE_KEY, name="",
+                alias_name=[], description="", data_json={}, usages=[], scenes=[], content_hash="",
+                status="active", audit_status="approved", revision=1, create_time=max_upd, update_time=max_upd,
+            )
+            if if_none_match_version and if_none_match_version == bundle_version:
+                return {"rep": rep_stub, "filtered": [], "all_approved": [],
+                        "bundle_version": bundle_version, "not_modified": True}
             cursor.execute(
                 "SELECT " + NODE_COLUMNS + " FROM " + NODE_TABLE +
                 " WHERE `ontology_id` = %s AND `del_flag` = 0 AND `status` = 'active' AND `audit_status` = 'approved' "
@@ -482,18 +529,24 @@ class OntologyNodeRepository:
                 (oid,))
             all_approved = [to_node_row(r) for r in cursor.fetchall()]
             if not all_approved:
-                return None, [], []
+                return {"rep": None, "filtered": [], "all_approved": [], "bundle_version": None, "not_modified": False}
             allowed_types = set(node_types) if node_types else set(BUSINESS_NODE_TYPES)
+            usage_filter = set(usages) if usages is not None else ({usage} if usage else None)
             filtered = []
             for node in all_approved:
                 if node.node_type not in allowed_types:
                     continue
-                if usage and usage not in node.usages:
+                if usage_filter is not None and not (usage_filter & set(node.usages)):
                     continue
                 if scene and node.scenes and nfkc_casefold(scene) not in {nfkc_casefold(s) for s in node.scenes}:
                     continue
+                if min_level is not None and node.hierarchy_level < int(min_level):
+                    continue
+                if max_level is not None and node.hierarchy_level > int(max_level):
+                    continue
                 filtered.append(node)
-            return all_approved[0], filtered, all_approved
+            return {"rep": all_approved[0], "filtered": filtered, "all_approved": all_approved,
+                    "bundle_version": bundle_version, "not_modified": False}
         return self._read_call(read)
 
     def upsert_node(self, validated: ValidatedNode, client: str = "", product: str = "", app: str = "",
@@ -528,6 +581,12 @@ class OntologyNodeRepository:
                             raise OntologyError(ONTOLOGY_NAME_CONFLICT, 409, "同本体内已存在同名节点",
                                                 [{"existing_node_id": s.node_id, "node_key": s.node_key}])
                 self._validate_node_refs_in_bundle(validated, siblings, exclude_node_id=existing.node_id)
+                sibling_ids = {s.node_id for s in siblings if s.node_id != existing.node_id}
+                missing_parents = [pid for pid in validated.parent_node_ids if pid not in sibling_ids]
+                if missing_parents:
+                    raise OntologyError(ONTOLOGY_VALIDATION_FAILED, 422, "显式父节点不存在于当前本体",
+                                        [{"path": "parent_node_ids", "reason": "unresolved_reference",
+                                          "message": "无效父节点：" + ",".join(missing_parents)}])
                 next_status = status if status is not None else existing.status
                 content_changed = validated.content_hash != existing.content_hash
                 if audit_status is not None:
@@ -538,12 +597,13 @@ class OntologyNodeRepository:
                     next_audit = existing.audit_status
                 cursor.execute(
                     "UPDATE " + NODE_TABLE + " SET `node_key` = %s, `name` = %s, `alias_name` = %s, "
-                    "`description` = %s, `data_json` = %s, `usages` = %s, `scenes` = %s, `content_hash` = %s, "
-                    "`status` = %s, `audit_status` = %s, `revision` = `revision` + 1, "
+                    "`description` = %s, `data_json` = %s, `usages` = %s, `scenes` = %s, `parent_node_ids` = %s, "
+                    "`content_hash` = %s, `status` = %s, `audit_status` = %s, `revision` = `revision` + 1, "
                     "`update_time` = CURRENT_TIMESTAMP(3) WHERE `node_id` = %s AND `del_flag` = 0",
                     (validated.node_key, validated.name, compact_json(validated.alias_name),
                      validated.description, compact_json(validated.data_json), compact_json(validated.usages),
-                     compact_json(validated.scenes), validated.content_hash, next_status, next_audit, node_id))
+                     compact_json(validated.scenes), compact_json(validated.parent_node_ids),
+                     validated.content_hash, next_status, next_audit, node_id))
                 self._materialize_legacy_row(cursor, oid)
                 return node_id, oid
 
@@ -584,12 +644,19 @@ class OntologyNodeRepository:
                         raise OntologyError(ONTOLOGY_NAME_CONFLICT, 409, "同本体内已存在同名节点",
                                             [{"existing_node_id": s.node_id, "node_key": s.node_key}])
             self._validate_node_refs_in_bundle(validated, siblings)
+            sibling_ids = {s.node_id for s in siblings}
+            missing_parents = [pid for pid in validated.parent_node_ids if pid not in sibling_ids]
+            if missing_parents:
+                raise OntologyError(ONTOLOGY_VALIDATION_FAILED, 422, "显式父节点不存在于当前本体",
+                                    [{"path": "parent_node_ids", "reason": "unresolved_reference",
+                                      "message": "无效父节点：" + ",".join(missing_parents)}])
             created_id = self._insert_node_row(cursor, {
                 "ontology_id": oid, "client": client, "product": product, "app": app,
                 "node_type": validated.node_type, "node_key": validated.node_key, "name": validated.name,
                 "alias_name": validated.alias_name, "description": validated.description,
                 "data_json": validated.data_json, "usages": validated.usages,
-                "scenes": validated.scenes, "content_hash": validated.content_hash,
+                "scenes": validated.scenes, "parent_node_ids": validated.parent_node_ids,
+                "content_hash": validated.content_hash,
                 "status": target_status, "audit_status": target_audit,
             })
             self._materialize_legacy_row(cursor, oid)
@@ -617,12 +684,21 @@ class OntologyNodeRepository:
                 next_audit = item["audit_status"] if item.get("audit_status") is not None else row.audit_status
                 next_usages = item["usages"] if item.get("usages") is not None else row.usages
                 next_scenes = item["scenes"] if item.get("scenes") is not None else row.scenes
+                next_parents = item["parent_node_ids"] if item.get("parent_node_ids") is not None else row.parent_node_ids
+                if item.get("parent_node_ids") is not None:
+                    siblings = self._load_bundle_nodes_for_update(cursor, row.ontology_id, include_deleted=False)
+                    sibling_ids = {s.node_id for s in siblings if s.node_id != row.node_id}
+                    missing = [pid for pid in next_parents if pid not in sibling_ids]
+                    if missing:
+                        raise OntologyError(ONTOLOGY_VALIDATION_FAILED, 422, "显式父节点不存在于当前本体",
+                                            [{"node_id": nid, "missing_parents": missing}])
                 cursor.execute(
                     "UPDATE " + NODE_TABLE + " SET `status` = %s, `audit_status` = %s, `usages` = %s, "
-                    "`scenes` = %s, `revision` = `revision` + 1, `update_time` = CURRENT_TIMESTAMP(3) "
+                    "`scenes` = %s, `parent_node_ids` = %s, `revision` = `revision` + 1, "
+                    "`update_time` = CURRENT_TIMESTAMP(3) "
                     "WHERE `node_id` = %s AND `revision` = %s AND `del_flag` = 0",
                     (next_status, next_audit, compact_json(next_usages), compact_json(next_scenes),
-                     nid, item["revision"]))
+                     compact_json(next_parents), nid, item["revision"]))
                 updated_ids.append(nid)
                 if row.ontology_id not in touched_oids:
                     touched_oids.append(row.ontology_id)
@@ -715,9 +791,33 @@ class OntologyNodeRepository:
                     for s in specs:
                         s["del_flag"] = int(r["del_flag"])
                         self._insert_node_row(cursor, s)
+                    if not int(r["del_flag"]):
+                        inserted = self._load_bundle_nodes_for_update(cursor, oid, include_deleted=False)
+                        self._recompute_bundle_levels(cursor, inserted)
                 summary["migrated_bundles"] += 1
                 summary["inserted_nodes"] += len(specs)
                 summary["details"].append({"ontology_id": oid, "name": r["name"],
                                            "action": "dry_run" if dry_run else "migrated", "nodes": len(specs)})
             return summary
         return self._read_call(work) if dry_run else self._tx(work)
+
+    def recompute_all_hierarchy_levels(self) -> Dict[str, Any]:
+        """Recompute and persist shortest-path hierarchy_level for all active bundles in dops_ontology_node."""
+        def work(cursor):
+            cursor.execute("SELECT DISTINCT `ontology_id` FROM " + NODE_TABLE + " WHERE `del_flag` = 0 ORDER BY `ontology_id`")
+            oids = [r["ontology_id"] for r in cursor.fetchall()]
+            updated_total = 0
+            per_bundle = []
+            for oid in oids:
+                nodes = self._load_bundle_nodes_for_update(cursor, oid, include_deleted=False)
+                changed = self._recompute_bundle_levels(cursor, nodes)
+                updated_total += changed
+                levels = compute_hierarchy_levels(nodes)
+                dist: Dict[int, int] = {}
+                for n in nodes:
+                    if n.node_type != "manifest":
+                        lvl = levels.get(n.node_id, 0)
+                        dist[lvl] = dist.get(lvl, 0) + 1
+                per_bundle.append({"ontology_id": oid, "nodes": len(nodes), "updated": changed, "level_dist": dist})
+            return {"bundles": len(oids), "updated_nodes": updated_total, "details": per_bundle}
+        return self._tx(work)

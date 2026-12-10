@@ -4,7 +4,8 @@
 
 - `make_node_key(node_type: str, name: str) -> str`
 - `compute_content_hash(data_json: Dict[str, Any]) -> str`
-- `validate_single_node(node_type: str, raw_data: Any, usages=None, scenes=None) -> ValidatedNode`
+- `validate_single_node(node_type: str, raw_data: Any, usages=None, scenes=None, parent_node_ids=None) -> ValidatedNode`
+- `compute_hierarchy_levels(nodes: Sequence[OntologyNodeRow]) -> Dict[str, int]`
 - `decompose_document(doc: Dict[str, Any], ontology_id: str, app="", status="active", audit_status="pending") -> List[Dict[str, Any]]`
 - `aggregate_legacy_document(nodes: Sequence[OntologyNodeRow]) -> Optional[AggregatedLegacyRow]`
 - `rank_nodes_for_query(candidates, query="", top_k=40, include_linked=True, all_scope_nodes=None, vector_scores=None) -> List[Dict[str, Any]]`

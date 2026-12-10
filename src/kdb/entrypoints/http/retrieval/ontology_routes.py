@@ -44,6 +44,8 @@ def list_ontology_nodes(client: ScopeQuery = None, product: ScopeQuery = None, a
                         status: Optional[OntologyStatus] = None,
                         audit_status: Annotated[AuditFilter, Query(description="默认仅审核通过；pending/rejected/all")] = "approved",
                         usage: Optional[UsageType] = None, scene: Optional[str] = None, q: Optional[str] = None,
+                        min_level: Annotated[Optional[int], Query(ge=0, le=100)] = None,
+                        max_level: Annotated[Optional[int], Query(ge=0, le=100)] = None,
                         include_deleted: bool = False,
                         page: Annotated[int, Query(description="页码，从1开始")] = 1,
                         page_size: Annotated[int, Query(description="每页条数，1至100")] = schema.DEFAULT_PAGE_SIZE,
@@ -51,6 +53,7 @@ def list_ontology_nodes(client: ScopeQuery = None, product: ScopeQuery = None, a
     return service.list_nodes(
         client=client, product=product, app=app, ontology_id=ontology_id, node_type=node_type,
         status=status, audit_status=audit_status, usage=usage, scene=scene, q=q,
+        min_level=min_level, max_level=max_level,
         include_deleted=include_deleted, page=page, page_size=page_size,
     )
 

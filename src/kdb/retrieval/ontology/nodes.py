@@ -1,4 +1,5 @@
 """Pure ontology-node decomposition, validation, legacy aggregation, and lexical search."""
+from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
 import hashlib
@@ -32,6 +33,14 @@ MANIFEST_FIELDS = (
 _SHORT_ASCII_RE = re.compile(r"^[a-z0-9]{1,3}$")
 _TOKEN_RE = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]")
 _SPACE_HYPHEN_RE = re.compile(r"[\s\-_]+")
+_NODE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+CHILD_TO_PARENT_PREDICATES = frozenset({
+    "belongs_to", "part_of", "subclass_of", "is_a", "child_of", "located_in",
+    "classified_by_domain", "classified_by_platform", "classified_by_site", "classified_by_stage",
+})
+PARENT_TO_CHILD_PREDICATES = frozenset({
+    "contains", "has_part", "owns", "includes", "has_group", "has_child",
+})
 
 
 class ManifestData(BaseModel):
@@ -83,6 +92,8 @@ class OntologyNodeRow:
     update_time: str
     del_flag: int = 0
     id: int = 0
+    parent_node_ids: List[str] = field(default_factory=list)
+    hierarchy_level: int = 0
 
 
 @dataclass(frozen=True)
@@ -96,6 +107,7 @@ class ValidatedNode:
     usages: List[str]
     scenes: List[str]
     content_hash: str
+    parent_node_ids: List[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -166,6 +178,28 @@ def normalize_scenes(scenes: Optional[Sequence[str]] = None, location: str = "bo
     return normalized
 
 
+def normalize_parent_node_ids(parent_node_ids: Optional[Sequence[str]] = None,
+                              location: str = "body") -> List[str]:
+    if parent_node_ids is None:
+        return []
+    if not isinstance(parent_node_ids, (list, tuple)) or len(parent_node_ids) > 20:
+        raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "parent_node_ids 必须为长度不超过 20 的节点 ID 数组",
+                            [{"path": location + ".parent_node_ids", "reason": "invalid_type",
+                              "message": "parent_node_ids 不合法"}])
+    normalized: List[str] = []
+    seen: Set[str] = set()
+    for i, item in enumerate(parent_node_ids):
+        if not isinstance(item, str) or not _NODE_ID_RE.fullmatch(item.strip()):
+            raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "parent_node_ids 元素必须为 32 位小写十六进制 node_id",
+                                [{"path": "%s.parent_node_ids[%s]" % (location, i), "reason": "invalid_pattern",
+                                  "message": "非法 node_id"}])
+        val = item.strip()
+        if val not in seen:
+            seen.add(val)
+            normalized.append(val)
+    return normalized
+
+
 def _parse_json_object(raw: Any, field_name: str = "data_json") -> Dict[str, Any]:
     if isinstance(raw, str):
         try:
@@ -178,12 +212,14 @@ def _parse_json_object(raw: Any, field_name: str = "data_json") -> Dict[str, Any
 
 
 def validate_single_node(node_type: str, raw_data: Any, usages: Optional[Sequence[str]] = None,
-                         scenes: Optional[Sequence[str]] = None) -> ValidatedNode:
+                         scenes: Optional[Sequence[str]] = None,
+                         parent_node_ids: Optional[Sequence[str]] = None) -> ValidatedNode:
     if node_type not in NODE_TYPES:
         raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "node_type 必须是 %s" % "、".join(NODE_TYPES),
                             [{"path": "body.node_type", "reason": "invalid_enum_value", "message": "非法节点类型"}])
     norm_usages = normalize_usages(node_type, usages)
     norm_scenes = normalize_scenes(scenes)
+    norm_parents = normalize_parent_node_ids(parent_node_ids)
     raw = _parse_json_object(raw_data, "data_json")
     issues: List[ValidationIssue] = []
     try:
@@ -235,7 +271,105 @@ def validate_single_node(node_type: str, raw_data: Any, usages: Optional[Sequenc
         usages=norm_usages,
         scenes=norm_scenes,
         content_hash=compute_content_hash(data),
+        parent_node_ids=norm_parents,
     )
+
+
+def compute_hierarchy_levels(nodes: Sequence[OntologyNodeRow]) -> Dict[str, int]:
+    """Compute shortest-path hierarchy_level (roots=0, min across all paths) via multi-source BFS."""
+    alive = [n for n in nodes if not n.del_flag]
+    levels: Dict[str, int] = {}
+    concept_nodes = [n for n in alive if n.node_type in ("object_type", "value_set", "term", "rule")]
+    by_id = {n.node_id: n for n in concept_nodes}
+    by_key = {n.node_key: n for n in concept_nodes}
+    adj: Dict[str, List[str]] = {n.node_id: [] for n in concept_nodes}
+    indeg: Dict[str, int] = {n.node_id: 0 for n in concept_nodes}
+    edge_set: Set[Tuple[str, str]] = set()
+
+    def add_edge(parent_id: str, child_id: str):
+        if parent_id == child_id or parent_id not in by_id or child_id not in by_id:
+            return
+        pair = (parent_id, child_id)
+        if pair not in edge_set:
+            edge_set.add(pair)
+            adj[parent_id].append(child_id)
+            indeg[child_id] += 1
+
+    explicit_children: Set[str] = set()
+    for node in concept_nodes:
+        valid_parents = [pid for pid in (node.parent_node_ids or []) if pid in by_id and pid != node.node_id]
+        if valid_parents:
+            explicit_children.add(node.node_id)
+            for pid in valid_parents:
+                add_edge(pid, node.node_id)
+
+    # Auto-derive hierarchy edges for nodes without explicit parent_node_ids.
+    for rel in alive:
+        if rel.node_type != "relation":
+            continue
+        pred = str(rel.data_json.get("predicate", "")).strip()
+        subj = by_key.get(make_node_key("object_type", rel.data_json.get("subject", "")))
+        obj = by_key.get(make_node_key("object_type", rel.data_json.get("object", "")))
+        if subj is None or obj is None:
+            continue
+        if pred in CHILD_TO_PARENT_PREDICATES and subj.node_id not in explicit_children:
+            add_edge(obj.node_id, subj.node_id)
+        elif pred in PARENT_TO_CHILD_PREDICATES and obj.node_id not in explicit_children:
+            add_edge(subj.node_id, obj.node_id)
+
+    for node in concept_nodes:
+        if node.node_id in explicit_children:
+            continue
+        if node.node_type == "term" and node.data_json.get("refers_to"):
+            head = str(node.data_json["refers_to"]).split(".", 1)[0]
+            parent = by_key.get(make_node_key("object_type", head)) or by_key.get(make_node_key("value_set", head))
+            if parent is not None:
+                add_edge(parent.node_id, node.node_id)
+        elif node.node_type == "rule":
+            for target in node.data_json.get("applies_to", []):
+                parent = by_key.get(make_node_key("object_type", target))
+                if parent is not None:
+                    add_edge(parent.node_id, node.node_id)
+        elif node.node_type == "object_type":
+            for attr in node.data_json.get("attributes", []):
+                vs_name = attr.get("value_set")
+                if vs_name:
+                    child = by_key.get(make_node_key("value_set", vs_name))
+                    if child is not None and child.node_id not in explicit_children:
+                        add_edge(node.node_id, child.node_id)
+
+    queue: deque = deque()
+    for node in concept_nodes:
+        if indeg[node.node_id] == 0:
+            levels[node.node_id] = 0
+            queue.append(node.node_id)
+
+    def run_bfs():
+        while queue:
+            u = queue.popleft()
+            nxt = levels[u] + 1
+            for v in adj[u]:
+                if v not in levels:
+                    levels[v] = nxt
+                    queue.append(v)
+
+    run_bfs()
+    # Deterministic fallback for pure cyclic components with no in-degree-0 root.
+    for node in concept_nodes:
+        if node.node_id not in levels:
+            levels[node.node_id] = 0
+            queue.append(node.node_id)
+            run_bfs()
+
+    for node in alive:
+        if node.node_type == "manifest":
+            levels[node.node_id] = 0
+        elif node.node_type == "relation":
+            subj = by_key.get(make_node_key("object_type", node.data_json.get("subject", "")))
+            obj = by_key.get(make_node_key("object_type", node.data_json.get("object", "")))
+            end_lvls = [levels[x.node_id] for x in (subj, obj) if x is not None and x.node_id in levels]
+            levels[node.node_id] = (min(end_lvls) + 1) if end_lvls else 0
+    return levels
 
 
 def referenced_node_keys(node_type: str, data_json: Dict[str, Any]) -> List[str]:
@@ -298,6 +432,8 @@ def decompose_document(doc: Dict[str, Any], ontology_id: str, app: str = "",
         "data_json": manifest_data,
         "usages": list(DEFAULT_USAGES_BY_NODE_TYPE["manifest"]),
         "scenes": [],
+        "parent_node_ids": [],
+        "hierarchy_level": 0,
         "content_hash": compute_content_hash(manifest_data),
         "status": status,
         "audit_status": audit_status,
@@ -318,6 +454,8 @@ def decompose_document(doc: Dict[str, Any], ontology_id: str, app: str = "",
                 "data_json": item_copy,
                 "usages": list(DEFAULT_USAGES_BY_NODE_TYPE[node_type]),
                 "scenes": [],
+                "parent_node_ids": [],
+                "hierarchy_level": 0,
                 "content_hash": compute_content_hash(item_copy),
                 "status": status,
                 "audit_status": audit_status,
@@ -489,17 +627,7 @@ def _norm_match_text(text: str) -> str:
     return _SPACE_HYPHEN_RE.sub(" ", nfkc_casefold(text)).strip()
 
 
-def _node_aliases(node: OntologyNodeRow) -> Tuple[List[str], List[str]]:
-    """Return (all_aliases, strong_aliases) including value_set enum labels/values."""
-    raw: List[str] = [node.name]
-    raw.extend(node.alias_name or [])
-    if node.node_type == "value_set":
-        for val in node.data_json.get("values", []):
-            if val.get("label"):
-                raw.append(val["label"])
-            if val.get("value"):
-                raw.append(val["value"])
-            raw.extend(val.get("alias_name", []))
+def _dedup_aliases(raw: Sequence[Any]) -> Tuple[List[str], List[str]]:
     all_aliases: List[str] = []
     strong_aliases: List[str] = []
     seen: Set[str] = set()
@@ -514,7 +642,32 @@ def _node_aliases(node: OntologyNodeRow) -> Tuple[List[str], List[str]]:
         all_aliases.append(cleaned)
         if len(key) >= 2 and not (len(key) <= 2 and key.isascii()):
             strong_aliases.append(cleaned)
-    return all_aliases, strong_aliases or all_aliases[:1]
+    return all_aliases, strong_aliases
+
+
+def _node_aliases(node: OntologyNodeRow, norm_query: str = "") -> Tuple[List[str], List[str]]:
+    """Return (all_aliases, strong_aliases); guard wide value_sets (>3 values) against cross-enum false hits."""
+    base_raw: List[str] = [node.name] + list(node.alias_name or [])
+    if node.node_type != "value_set":
+        all_aliases, strong = _dedup_aliases(base_raw)
+        return all_aliases, strong or all_aliases[:1]
+    values = node.data_json.get("values", [])
+    full_raw = list(base_raw)
+    matched_enum_raw: List[str] = []
+    for val in values:
+        enum_terms = [x for x in (val.get("label"), val.get("value"), *val.get("alias_name", [])) if x]
+        full_raw.extend(enum_terms)
+        if norm_query and any(_alias_exact_hit(norm_query, str(t)) > 0 for t in enum_terms):
+            matched_enum_raw.extend(enum_terms)
+    all_aliases, all_strong = _dedup_aliases(full_raw)
+    if len(values) <= 3:
+        return all_aliases, all_strong or all_aliases[:1]
+    if matched_enum_raw:
+        _, matched_strong = _dedup_aliases(matched_enum_raw)
+        if matched_strong:
+            return all_aliases, matched_strong
+    _, base_strong = _dedup_aliases(base_raw)
+    return all_aliases, base_strong or all_aliases[:1]
 
 
 def build_node_definition(node: OntologyNodeRow) -> str:
@@ -571,24 +724,58 @@ def _alias_exact_hit(norm_query: str, alias: str) -> float:
     return 0.0
 
 
-def _build_linked_summary(node: OntologyNodeRow, all_nodes: Sequence[OntologyNodeRow]) -> List[Dict[str, str]]:
-    if node.node_type != "object_type":
-        return []
-    target_key = nfkc_casefold(node.name)
-    linked: List[Dict[str, str]] = []
+def _build_linked_index(all_nodes: Sequence[OntologyNodeRow]) -> Dict[str, Any]:
+    """Build O(1) lookup tables for linked relations, rules, refers_to targets, and explicit parents."""
+    by_id: Dict[str, OntologyNodeRow] = {}
+    by_key: Dict[str, OntologyNodeRow] = {}
+    by_obj: Dict[str, List[Dict[str, str]]] = {}
     for other in all_nodes:
-        if other.node_id == node.node_id:
-            continue
-        if other.node_type == "rule" and any(nfkc_casefold(t) == target_key for t in other.data_json.get("applies_to", [])):
-            linked.append({"node_id": other.node_id, "node_type": "rule", "name": other.name,
-                           "summary": build_node_definition(other)})
-        elif other.node_type == "relation" and (
-            nfkc_casefold(other.data_json.get("subject", "")) == target_key
-            or nfkc_casefold(other.data_json.get("object", "")) == target_key
-        ):
-            linked.append({"node_id": other.node_id, "node_type": "relation", "name": other.name,
-                           "summary": build_node_definition(other)})
+        by_id[other.node_id] = other
+        by_key[other.node_key] = other
+        if other.node_type == "rule":
+            summary = {"node_id": other.node_id, "node_type": "rule", "name": other.name,
+                       "summary": build_node_definition(other)}
+            for target in other.data_json.get("applies_to", []):
+                by_obj.setdefault(nfkc_casefold(target), []).append(summary)
+        elif other.node_type == "relation":
+            summary = {"node_id": other.node_id, "node_type": "relation", "name": other.name,
+                       "summary": build_node_definition(other)}
+            seen_ends: Set[str] = set()
+            for field_name in ("subject", "object"):
+                end = nfkc_casefold(other.data_json.get(field_name, ""))
+                if end and end not in seen_ends:
+                    seen_ends.add(end)
+                    by_obj.setdefault(end, []).append(summary)
+    return {"by_id": by_id, "by_key": by_key, "by_obj": by_obj}
+
+
+def _linked_from_index(node: OntologyNodeRow, index: Dict[str, Any]) -> List[Dict[str, str]]:
+    linked: List[Dict[str, str]] = []
+    seen_ids: Set[str] = {node.node_id}
+
+    def add_node(other: Optional[OntologyNodeRow]):
+        if other is None or other.node_id in seen_ids:
+            return
+        seen_ids.add(other.node_id)
+        linked.append({"node_id": other.node_id, "node_type": other.node_type,
+                       "name": other.name, "summary": build_node_definition(other)})
+
+    for pid in node.parent_node_ids or []:
+        add_node(index["by_id"].get(pid))
+    if node.node_type == "term" and node.data_json.get("refers_to"):
+        head = str(node.data_json["refers_to"]).split(".", 1)[0]
+        add_node(index["by_key"].get(make_node_key("object_type", head))
+                 or index["by_key"].get(make_node_key("value_set", head)))
+    if node.node_type == "object_type":
+        for item in index["by_obj"].get(nfkc_casefold(node.name), ()):
+            if item["node_id"] not in seen_ids:
+                seen_ids.add(item["node_id"])
+                linked.append(item)
     return linked[:10]
+
+
+def _build_linked_summary(node: OntologyNodeRow, all_nodes: Sequence[OntologyNodeRow]) -> List[Dict[str, str]]:
+    return _linked_from_index(node, _build_linked_index(all_nodes))
 
 
 def rank_nodes_for_query(
@@ -675,9 +862,10 @@ def rank_nodes_for_query(
         fused.sort(key=lambda item: (-item[1], item[0]))
         selected = [(pool[idx], round(score, 6), source) for idx, score, source in fused[:top_k]]
 
+    linked_index = _build_linked_index(scope_all) if include_linked else None
     results: List[Dict[str, Any]] = []
     for node, score, match_source in selected:
-        aliases, strong_aliases = _node_aliases(node)
+        aliases, strong_aliases = _node_aliases(node, norm_query=norm_q)
         item: Dict[str, Any] = {
             "node_id": node.node_id,
             "ontology_id": node.ontology_id,
@@ -689,11 +877,16 @@ def rank_nodes_for_query(
             "description": node.description,
             "definition": build_node_definition(node),
             "usages": list(node.usages),
+            "retrievable": "retrieval" in node.usages,
             "scenes": list(node.scenes),
+            "parent_node_ids": list(node.parent_node_ids or []),
+            "hierarchy_level": int(node.hierarchy_level),
+            "revision": int(node.revision),
+            "content_hash": node.content_hash,
             "score": score,
             "match_source": match_source,
         }
-        if include_linked:
-            item["linked"] = _build_linked_summary(node, scope_all)
+        if linked_index is not None:
+            item["linked"] = _linked_from_index(node, linked_index)
         results.append(item)
     return results

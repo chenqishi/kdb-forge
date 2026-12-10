@@ -18,7 +18,8 @@ from kdb.retrieval.ontology.errors import (OntologyError, ONTOLOGY_NAME_CONFLICT
                                            ONTOLOGY_REVISION_CONFLICT, ONTOLOGY_SCOPE_IMMUTABLE)
 from kdb.retrieval.ontology.node_repository import OntologyNodeRepository
 from kdb.retrieval.ontology.node_service import OntologyNodeService
-from kdb.retrieval.ontology.nodes import (OntologyNodeRow, aggregate_legacy_document, decompose_document,
+from kdb.retrieval.ontology.nodes import (OntologyNodeRow, aggregate_legacy_document,
+                                          compute_hierarchy_levels, decompose_document,
                                           make_node_key, rank_nodes_for_query, referenced_node_keys,
                                           validate_single_node)
 from kdb.retrieval.ontology.repository import OntologyRow
@@ -47,6 +48,11 @@ class ConvergedMemoryStore:
 
     def _materialize(self, oid: str, expected_rev=None) -> int:
         rows = sorted([n for n in self.nodes.values() if n.ontology_id == oid and not n.del_flag], key=lambda x: x.id)
+        if rows:
+            levels = compute_hierarchy_levels(rows)
+            for n in rows:
+                if n.node_id in levels:
+                    n.hierarchy_level = levels[n.node_id]
         agg = aggregate_legacy_document(rows)
         old = self.legacy.get(oid)
         if agg is None:
@@ -117,6 +123,8 @@ class ConvergedMemoryStore:
             data_json=deepcopy(spec["data_json"]), usages=list(spec["usages"]), scenes=list(spec["scenes"]),
             content_hash=spec["content_hash"], status=spec["status"], audit_status=spec["audit_status"],
             revision=1, create_time=now, update_time=now, del_flag=0, id=self._next_id(),
+            parent_node_ids=list(spec.get("parent_node_ids", [])),
+            hierarchy_level=int(spec.get("hierarchy_level", 0)),
         )
         return nid
 
@@ -205,6 +213,10 @@ class ConvergedMemoryStore:
                 continue
             if f.get("scene") and n.scenes and nfkc_casefold(f["scene"]) not in {nfkc_casefold(s) for s in n.scenes}:
                 continue
+            if f.get("min_level") is not None and n.hierarchy_level < int(f["min_level"]):
+                continue
+            if f.get("max_level") is not None and n.hierarchy_level > int(f["max_level"]):
+                continue
             if f.get("q"):
                 q = f["q"].lower()
                 hay = (n.name + " " + n.description + " " + " ".join(n.alias_name)).lower()
@@ -215,7 +227,9 @@ class ConvergedMemoryStore:
         start = f["offset"]
         return deepcopy(rows[start:start + f["limit"]]), len(rows)
 
-    def select_scope_nodes(self, client="", product="", app="", name=None, usage=None, scene=None, node_types=None):
+    def select_scope_nodes(self, client="", product="", app="", name=None, usage=None, usages=None,
+                           scene=None, node_types=None, min_level=None, max_level=None,
+                           if_none_match_version=None):
         groups = {}
         for n in self.nodes.values():
             if n.del_flag or n.status != "active" or n.audit_status != "approved" or n.node_type == "manifest":
@@ -235,20 +249,29 @@ class ConvergedMemoryStore:
                           if not n.del_flag and n.node_type == "manifest" and n.name == name}
             groups = {k: v for k, v in groups.items() if k in valid_oids}
         if not groups:
-            return None, [], []
+            return {"rep": None, "filtered": [], "all_approved": [], "bundle_version": None, "not_modified": False}
         def rank(item):
             _, ns = item
             r = ns[0]
             return (4 * bool(client and app and r.client == client and r.app == app)
                     + 2 * bool(client and r.client == client)
                     + bool(product and r.product == product), not r.product, max(x.update_time for x in ns))
-        _, all_approved = max(groups.items(), key=rank)
+        oid, all_approved = max(groups.items(), key=rank)
         all_approved = sorted(all_approved, key=lambda x: x.id)
+        max_upd = max(x.update_time for x in all_approved)
+        bundle_version = "%s:%s:%s" % (oid, max_upd, len(all_approved))
+        if if_none_match_version and if_none_match_version == bundle_version:
+            return {"rep": deepcopy(all_approved[0]), "filtered": [], "all_approved": [],
+                    "bundle_version": bundle_version, "not_modified": True}
         allowed = set(node_types) if node_types else {"object_type", "relation", "value_set", "rule", "term"}
+        usage_filter = set(usages) if usages is not None else ({usage} if usage else None)
         filtered = [n for n in all_approved if n.node_type in allowed
-                    and (not usage or usage in n.usages)
-                    and (not scene or not n.scenes or nfkc_casefold(scene) in {nfkc_casefold(s) for s in n.scenes})]
-        return deepcopy(all_approved[0]), deepcopy(filtered), deepcopy(all_approved)
+                    and (usage_filter is None or bool(usage_filter & set(n.usages)))
+                    and (not scene or not n.scenes or nfkc_casefold(scene) in {nfkc_casefold(s) for s in n.scenes})
+                    and (min_level is None or n.hierarchy_level >= int(min_level))
+                    and (max_level is None or n.hierarchy_level <= int(max_level))]
+        return {"rep": deepcopy(all_approved[0]), "filtered": deepcopy(filtered),
+                "all_approved": deepcopy(all_approved), "bundle_version": bundle_version, "not_modified": False}
 
     def upsert_node(self, validated, client="", product="", app="", ontology_id=None, node_id=None,
                     revision=None, status=None, audit_status=None, ontology_name=None):
@@ -265,6 +288,7 @@ class ConvergedMemoryStore:
             existing.alias_name, existing.description = list(validated.alias_name), validated.description
             existing.data_json, existing.content_hash = deepcopy(validated.data_json), validated.content_hash
             existing.usages, existing.scenes = list(validated.usages), list(validated.scenes)
+            existing.parent_node_ids = list(validated.parent_node_ids)
             if status is not None:
                 existing.status = status
             if audit_status is not None:
@@ -298,6 +322,7 @@ class ConvergedMemoryStore:
                               "node_type": validated.node_type, "node_key": validated.node_key, "name": validated.name,
                               "alias_name": validated.alias_name, "description": validated.description,
                               "data_json": validated.data_json, "usages": validated.usages, "scenes": validated.scenes,
+                              "parent_node_ids": validated.parent_node_ids,
                               "content_hash": validated.content_hash, "status": t_status, "audit_status": t_audit})
         self._materialize(oid)
         return nid, oid
@@ -318,6 +343,8 @@ class ConvergedMemoryStore:
                 row.usages = list(item["usages"])
             if item.get("scenes") is not None:
                 row.scenes = list(item["scenes"])
+            if item.get("parent_node_ids") is not None:
+                row.parent_node_ids = list(item["parent_node_ids"])
             row.revision += 1
             out_ids.append(row.node_id)
             if row.ontology_id not in touched:
@@ -553,3 +580,104 @@ def test_node_repository_sql_transaction_and_backfill_cli(capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["success"] is True and out["migrated_bundles"] == 1 and out["roundtrip_verified"] == 1
     conn.commit.assert_not_called()
+
+
+# ------------------------------------------------------------------
+# 4. Hierarchy levels (shortest-path BFS, multi-path, cycle) & search upgrades
+# ------------------------------------------------------------------
+def _make_node(nid, oid, ntype, name, data_json, parent_ids=None, usages=None):
+    return OntologyNodeRow(
+        node_id=nid, ontology_id=oid, client="wayfair", product="", app="",
+        node_type=ntype, node_key=make_node_key(ntype, name), name=name,
+        alias_name=list(data_json.get("alias_name", [])), description=data_json.get("description", ""),
+        data_json=data_json, usages=list(usages or ["retrieval", "answer_context"]), scenes=[],
+        content_hash="0" * 64, status="active", audit_status="approved", revision=1,
+        create_time="2026-12-10 00:00:00.000", update_time="2026-12-10 00:00:00.000",
+        del_flag=0, id=1, parent_node_ids=list(parent_ids or []), hierarchy_level=0,
+    )
+
+
+def test_compute_hierarchy_levels_shortest_path_and_cycle_safe():
+    oid = "f" * 32
+    # Platform (0) -> Site (1) -> App (via Site=2, via Platform directly=1 => min=1!) -> Term GC (2)
+    n_plat = _make_node("1" * 32, oid, "object_type", "Platform", {"name": "Platform", "attributes": []})
+    n_site = _make_node("2" * 32, oid, "object_type", "Site", {"name": "Site", "attributes": []})
+    n_app = _make_node("3" * 32, oid, "object_type", "Application", {"name": "Application", "attributes": []})
+    n_term = _make_node("4" * 32, oid, "term", "GC Portal", {"name": "GC Portal", "refers_to": "Application"})
+    r1 = _make_node("5" * 32, oid, "relation", "r1", {"subject": "Site", "predicate": "belongs_to", "object": "Platform"})
+    r2 = _make_node("6" * 32, oid, "relation", "r2", {"subject": "Application", "predicate": "belongs_to", "object": "Site"})
+    r3 = _make_node("7" * 32, oid, "relation", "r3", {"subject": "Application", "predicate": "belongs_to", "object": "Platform"})
+    # Pure cycle: A <-> B without external root -> must terminate cleanly with level 0/1.
+    cyc_a = _make_node("8" * 32, oid, "object_type", "CycleA", {"name": "CycleA", "attributes": []}, parent_ids=["9" * 32])
+    cyc_b = _make_node("9" * 32, oid, "object_type", "CycleB", {"name": "CycleB", "attributes": []}, parent_ids=["8" * 32])
+
+    levels = compute_hierarchy_levels([n_plat, n_site, n_app, n_term, r1, r2, r3, cyc_a, cyc_b])
+    assert levels[n_plat.node_id] == 0
+    assert levels[n_site.node_id] == 1
+    assert levels[n_app.node_id] == 1   # min(direct=1, via Site=2) == 1
+    assert levels[n_term.node_id] == 2  # child of Application (1+1=2)
+    assert levels[cyc_a.node_id] == 0 and levels[cyc_b.node_id] == 1
+
+
+def test_search_nodes_multi_usage_level_filter_version_cache_and_wide_valueset_guard():
+    store = ConvergedMemoryStore()
+    node_svc = OntologyNodeService(store)
+
+    # Root object (level 0)
+    r_root = node_svc.upsert_node({
+        "node_type": "object_type", "client": "wayfair", "ontology_name": "Wayfair 定位",
+        "audit_status": "approved",
+        "data_json": {"name": "PositioningService", "alias_name": ["定位服务"], "description": "库存前置服务",
+                      "identity": ["id"], "attributes": [{"name": "id", "data_type": "string"}]},
+    })["node"]
+    oid = r_root["ontology_id"]
+    assert r_root["hierarchy_level"] == 0
+
+    # Child term with explicit parent_node_ids + refers_to (level 1)
+    r_term = node_svc.upsert_node({
+        "node_type": "term", "client": "wayfair", "ontology_id": oid, "audit_status": "approved",
+        "parent_node_ids": [r_root["node_id"]],
+        "data_json": {"name": "Non-WC Hub", "alias_name": ["非西海岸枢纽"], "description": "非西海岸枢纽仓",
+                      "refers_to": "PositioningService"},
+    })["node"]
+    assert r_term["hierarchy_level"] == 1
+
+    # Wide value_set (5 values, usage = answer_context only!)
+    r_vs = node_svc.upsert_node({
+        "node_type": "value_set", "client": "wayfair", "ontology_id": oid, "audit_status": "approved",
+        "usages": ["answer_context"],
+        "data_json": {"name": "StageCode", "alias_name": ["阶段码"], "description": "流程阶段",
+                      "values": [
+                          {"value": "S0", "label": "需求选择"}, {"value": "S1", "label": "资格预审"},
+                          {"value": "S2", "label": "资料准备"}, {"value": "S3", "label": "门户提交"},
+                          {"value": "S4", "label": "预审驳回"},
+                      ]},
+    })["node"]
+    assert r_vs["usages"] == ["answer_context"]
+
+    # 1. Multi-usage OR returns both retrieval & answer_context, with accurate `retrievable` flag!
+    res = node_svc.search_nodes(client="wayfair", query="", usages=["retrieval", "answer_context"], top_k=500)
+    assert res["not_modified"] is False and res["bundle_version"] is not None
+    by_name = {i["name"]: i for i in res["items"]}
+    assert by_name["Non-WC Hub"]["retrievable"] is True and by_name["Non-WC Hub"]["hierarchy_level"] == 1
+    assert by_name["StageCode"]["retrievable"] is False
+    # Wide value_set (>3 values) without query keeps only set name/alias in strong_aliases (not all 5 enum labels!)
+    assert set(by_name["StageCode"]["strong_aliases"]) == {"StageCode", "阶段码"}
+    # Term's linked includes its explicit/refers_to parent PositioningService!
+    assert any(l["name"] == "PositioningService" for l in by_name["Non-WC Hub"]["linked"])
+
+    # 2. Query matching a specific enum value narrows wide value_set strong_aliases to ONLY that matched value!
+    res_s4 = node_svc.search_nodes(client="wayfair", query="S4 预审驳回怎么办", usages=["answer_context"])
+    assert res_s4["items"][0]["name"] == "StageCode"
+    assert "预审驳回" in res_s4["items"][0]["strong_aliases"]
+    assert "需求选择" not in res_s4["items"][0]["strong_aliases"]
+
+    # 3. min_level / max_level filtering works!
+    lvl1 = node_svc.search_nodes(client="wayfair", query="", usages=["retrieval"], min_level=1, max_level=1)
+    assert [i["name"] for i in lvl1["items"]] == ["Non-WC Hub"]
+
+    # 4. Version short-circuit returns not_modified=True with empty items!
+    cached = node_svc.search_nodes(client="wayfair", query="", usages=["retrieval"],
+                                   if_none_match_version=res["bundle_version"])
+    assert cached["not_modified"] is True and cached["items"] == []
+    assert cached["bundle_version"] == res["bundle_version"]

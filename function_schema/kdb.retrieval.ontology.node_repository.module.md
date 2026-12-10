@@ -19,7 +19,7 @@
 
 - 主写表：`dops_ontology_node`（见 `migrations/20261210_ontology_node.sql`），写事务显式 `REPEATABLE READ`。
 - 汇总表：`dops_ontology`，同一写事务内由 `_materialize_legacy_row` 按 `ontology_id` 聚合刷新，不对外暴露独立绕过写路径。
-- 读写字段：`id, node_id, ontology_id, client, product, app, node_type, node_key, name, alias_name, description, data_json, usages, scenes, content_hash, status, audit_status, revision, create_time, update_time, del_flag`。
+- 读写字段：`id, node_id, ontology_id, client, product, app, node_type, node_key, name, alias_name, description, data_json, usages, scenes, parent_node_ids, hierarchy_level, content_hash, status, audit_status, revision, create_time, update_time, del_flag`。
 
 ## Source
 
