@@ -1,4 +1,7 @@
+from kdb.mining.common.generation.document_answers import original_page_text
+from kdb.mining.common.generation.document_scope import extract_scoped_qa, wayfair_document_rules
 from kdb.mining.common.deduplication.qa import deduplicate_qa_list
+from kdb.shared.similarity.document_scope import wayfair_document_scope
 from kdb.mining.common.schema.qa_model_output import find_duplicate_index
 from kdb.mining.common.schema.document_content import merge_segment_content
 from kdb.mining.common.schema.image_placeholders import restore_image_placeholders
@@ -177,7 +180,7 @@ def _parse_local_qa_json(content):
 
 def clear_pdf_json_content_local(pdf_json_file, output_file, business_context, from_file_name,
                                  use_image_content=0, model_name=None, provider=None,
-                                 quality_profile='', max_chars=12000, image_placeholder_map=None):
+                                 quality_profile='', max_chars=12000, image_placeholder_map=None, document_rules=''):
     """使用本地统一 LLM（agents.commons.llm_client）生成 QA。
 
     与 Dify 后端输出结构保持一致：返回 [{q,a,from_file_name,from_page}, ...]。
@@ -186,43 +189,61 @@ def clear_pdf_json_content_local(pdf_json_file, output_file, business_context, f
     from kdb.shared.clients.local_llm_adapter import request_knowledge_llm
 
     data_json = json.load(open(pdf_json_file, 'r', encoding='utf-8'))
-    document_content = merge_segment_content(
-        data_json, {'pages': [1, document_last_page(data_json)]},
-        need_add_page_num=False, use_image_content=use_image_content, add_image_context=use_image_content,
-        image_placeholder_map=image_placeholder_map,
-    )
-    if len(document_content) > max_chars:
-        document_content = document_content[:max_chars] + '\n[后文因长度限制省略，禁止基于省略内容生成知识]'
-
+    if document_rules:
+        original_page_text(data_json)
+    last_page = document_last_page(data_json)
     system_prompt = _build_local_qa_system_prompt(business_context, quality_profile)
-    content = request_knowledge_llm(
-        query=f'文档名：{from_file_name}\n\n正文：\n{document_content}',
-        system_message=system_prompt,
-        model_name=model_name,
-        provider=provider,
-        temperature=0.1,
-        max_tokens=9000,
-    )
-    qa_items = _parse_local_qa_json(content)
-    json_list = []
-    for one in qa_items:
-        if not isinstance(one, dict):
-            continue
-        q = str(one.get('q', '')).strip()
-        a = str(one.get('a', '')).strip()
-        if not q or not a:
-            continue
-        item = {
-            'q': q,
-            'a': a,
-            'from_file_name': from_file_name,
-            'from_page': [1, document_last_page(data_json)],
-        }
-        if one.get('category'):
-            item['category'] = one.get('category')
-        if one.get('evidence'):
-            item['evidence'] = one.get('evidence')
-        json_list.append(item)
+    if document_rules:
+        system_prompt += '\n将校验标记放入 JSON 的 a 字符串中。'
+
+    def request_rows(request, pages):
+        content = request_knowledge_llm(
+            query=request,
+            system_message=system_prompt,
+            model_name=model_name,
+            provider=provider,
+            temperature=0.1,
+            max_tokens=9000,
+        )
+        qa_items = _parse_local_qa_json(content)
+        items = []
+        for one in qa_items:
+            if not isinstance(one, dict):
+                continue
+            q = str(one.get('q', '')).strip()
+            a = str(one.get('a', '')).strip()
+            if not q or not a:
+                continue
+            item = {
+                'q': q,
+                'a': a,
+                'from_file_name': from_file_name,
+                'from_page': list(pages),
+            }
+            if one.get('category'):
+                item['category'] = one.get('category')
+            if one.get('evidence'):
+                item['evidence'] = one.get('evidence')
+            items.append(item)
+        return items
+
+    if document_rules:
+        json_list = []
+        for window in build_page_chunks(data_json, max_chars=max_chars, max_pages=QA_MAX_PAGES,
+                                        use_image_content=use_image_content):
+            pages = window['pages']
+            body = merge_segment_content(data_json, window, use_image_content=use_image_content,
+                                         add_image_context=use_image_content, image_placeholder_map=image_placeholder_map)
+            previous = merge_segment_content(data_json, {'pages': [pages[0] - 1, pages[0] - 1]})[-1500:]
+            json_list.extend(extract_scoped_qa(lambda text: request_rows(text, pages), body, previous,
+                                               from_file_name, pages, document_rules, data_json))
+    else:
+        pages = [1, last_page]
+        body = merge_segment_content(data_json, {'pages': pages}, use_image_content=use_image_content,
+                                     add_image_context=use_image_content, image_placeholder_map=image_placeholder_map)
+        if len(body) > max_chars:
+            body = body[:max_chars] + '\n[后文因长度限制省略，禁止基于省略内容生成知识]'
+        json_list = request_rows(f'文档名：{from_file_name}\n\n正文：\n{body}', pages)
 
     with open(output_file, 'w', encoding='utf-8') as out_f:
         json.dump(json_list, out_f, ensure_ascii=False, indent=4)
@@ -360,6 +381,21 @@ def fallback_page_segments(hard_chunk, max_pages=QA_MAX_PAGES):
     return segments
 
 
+def uncovered_page_segments(data_json, hard_chunk, segments):
+    """Build fallback groups for parsed pages outside every returned semantic range."""
+    start, end = hard_chunk['pages']
+    covered = {page for segment in segments for page in range(segment['pages'][0], segment['pages'][1] + 1)}
+    gaps = []
+    for page in range(start, end + 1):
+        if page in covered or str(page) not in data_json:
+            continue
+        if gaps and gaps[-1][1] == page - 1:
+            gaps[-1][1] = page
+        else:
+            gaps.append([page, page])
+    return [segment for gap in gaps for segment in fallback_page_segments({'pages': gap})]
+
+
 def split_segment_for_qa(data_json, segment, max_chars=QA_MAX_CHARS, max_pages=QA_MAX_PAGES,
                          use_image_content=0, image_placeholder_map=None):
     """
@@ -420,8 +456,21 @@ def split_segment_for_qa(data_json, segment, max_chars=QA_MAX_CHARS, max_pages=Q
     return qa_segments
 
 
+def extract_from_pages(cleaner, body, data_json, filename, pages, rules):
+    def request_rows(prompt):
+        return parse_answer(cleaner.request_dify(prompt), filename, pages)
+
+    if not rules:
+        return request_rows(body)
+    previous = ''
+    if pages[0] > 1:
+        page = pages[0] - 1
+        previous = merge_segment_content(data_json, {'pages': [page, page]})[-1500:]
+    return extract_scoped_qa(request_rows, body, previous, filename, pages, rules, data_json)
+
+
 def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtract, from_file_name,
-                           use_image_content=0, image_placeholder_map=None):
+                           use_image_content=0, image_placeholder_map=None, document_rules=''):
     """
     处理PDF JSON文件，提取问答对并保存结果。
     
@@ -435,6 +484,8 @@ def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtra
     :return: 提取的问答对列表
     """
     data_json = json.load(open(pdf_json_file, 'r', encoding='utf-8'))
+    if document_rules:
+        original_page_text(data_json)
     document_content = merge_segment_content(data_json, {'pages': [1, document_last_page(data_json)]}, need_add_page_num=False, use_image_content=use_image_content, add_image_context=use_image_content, image_placeholder_map=image_placeholder_map)
     json_list = []
 
@@ -442,9 +493,8 @@ def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtra
     if len(document_content) < 2000:
         # 实际理解的时候当采用图片时要加入图片理解内容
         document_content = merge_segment_content(data_json, {'pages': [1, document_last_page(data_json)]}, need_add_page_num=False, use_image_content=use_image_content, add_image_context=use_image_content, image_placeholder_map=image_placeholder_map)
-        answer = dify_subtract.request_dify(document_content)
-        logging.info(f"段落内容: {document_content}\t答案: {answer}")
-        json_list.extend(parse_answer(answer, from_file_name, [1, document_last_page(data_json)]))
+        json_list.extend(extract_from_pages(dify_subtract, document_content, data_json, from_file_name,
+                                            [1, document_last_page(data_json)], document_rules))
     else:
         logging.info(f'段落内容长度大于2000字符，进行段落分割')
         segments = []
@@ -463,6 +513,12 @@ def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtra
             if not chunk_segments:
                 logging.warning('Dify 分段无有效结果，使用固定页数兜底: hard_chunk=%s', hard_chunk)
                 chunk_segments = fallback_page_segments(hard_chunk)
+            elif document_rules:
+                missing_segments = uncovered_page_segments(data_json, hard_chunk, chunk_segments)
+                if missing_segments:
+                    logging.warning('Wayfair 文档分段漏页已补入 file=%s hard_window=%s missing=%s',
+                                    from_file_name, hard_chunk['pages'], [s['pages'] for s in missing_segments])
+                    chunk_segments = sorted(chunk_segments + missing_segments, key=lambda s: s['pages'])
             logging.info(
                 '段落切分原始结果:%s\t硬窗口:%s\t切分结果:%s',
                 segment_answer, hard_chunk, chunk_segments,
@@ -474,10 +530,8 @@ def clear_pdf_json_content(pdf_json_file, output_file, dify_segment, dify_subtra
                                                image_placeholder_map=image_placeholder_map)
             for qa_segment in qa_segments:
                 segment_content = merge_segment_content(data_json, qa_segment, need_add_page_num=False, use_image_content=use_image_content, add_image_context=use_image_content)# image_context改为在检索时加入
-                answer = dify_subtract.request_dify(segment_content)
-                parse_result = parse_answer(answer, from_file_name, qa_segment['pages'])
-                logging.info(f"段落内容: {segment_content}\t段落长度: {len(segment_content)}\t答案: {answer}\t解析结果: {parse_result}")
-                json_list.extend(parse_result)
+                json_list.extend(extract_from_pages(dify_subtract, segment_content, data_json, from_file_name,
+                                                    qa_segment['pages'], document_rules))
 
     with open(output_file, 'w', encoding='utf-8') as out_f:
         json.dump(json_list, out_f, ensure_ascii=False, indent=4)
@@ -579,6 +633,7 @@ def run_batch_clear_pdf_json_content(pdf_json_batch_file, flag='', from_file_nam
                 add_quality_file = pdf_json_file.replace('.json', '_qa_add_quality.txt')
             output_file = file_path
             from_file_name = fields[from_file_name_field_num]
+            document_rules = wayfair_document_rules(fields[0]) if from_file_name_field_num != 0 else ''
 
             # 保存整个文档内容
             all_content_file = pdf_json_file.replace('.json', '_all_content.txt')
@@ -594,7 +649,7 @@ def run_batch_clear_pdf_json_content(pdf_json_batch_file, flag='', from_file_nam
                     qa_extract_json_list = clear_pdf_json_content_local(
                         pdf_json_file, output_file, business_context, from_file_name,
                         use_image_content=use_image_content, model_name=llm_model_name,
-                        provider=llm_provider, quality_profile=quality_profile,
+                        provider=llm_provider, quality_profile=quality_profile, document_rules=document_rules,
                         image_placeholder_map=image_placeholder_map,
                     )
                     if qa_extract_json_list and image_placeholder_map is not None:
@@ -610,13 +665,15 @@ def run_batch_clear_pdf_json_content(pdf_json_batch_file, flag='', from_file_nam
                 except Exception as e:
                     logging.error(f'本地后端 QA 生成失败: {e}')
                     if str(llm_backend).lower() != 'auto':
+                        if document_rules:
+                            raise
                         quality_result = {'high': [], 'mid': [], 'low': []}
 
             if quality_result is None:
                 # Dify 后端（默认 / auto 回退）：与旧流程完全一致
                 qa_extract_json_list = clear_pdf_json_content(
                     pdf_json_file, output_file, dify_segment, dify_subtract, from_file_name,
-                    use_image_content, image_placeholder_map=image_placeholder_map)
+                    use_image_content, image_placeholder_map=image_placeholder_map, document_rules=document_rules)
                 # 送质检**之前**先清掉模型编造的图床 URL：这类幻觉会退化成复读，
                 # 一条就能撑爆质检调用的 token 预算，让整批 QA 丢标签。
                 if image_placeholder_map is not None:
@@ -814,14 +871,27 @@ def add_quality_info_to_qa_json(qa_json_list, dify_qa_filter):
                 logging.info('index %s not simility, not match skip, content1: %s, content2: %s', i + 1, qa_content1, qa_content2)
                 continue
             qa_item['quality_info'] = qa_info['tags']
-            qa_item['duplicate_index'] = qa_info['duplicate_index'] or (i + 1)
-            if qa_item['duplicate_index'] == i + 1:
+            duplicate_index = qa_info['duplicate_index'] or (i + 1)
+            scope = wayfair_document_scope(qa_item)
+            if scope is not None and not (
+                1 <= duplicate_index <= i and
+                wayfair_document_scope(qa_json_list[duplicate_index - 1]) == scope
+            ):
+                # The import skips every row tagged 重复. A model suggestion
+                # must identify an earlier row with the same document scope.
+                duplicate_index = i + 1
+                qa_item['quality_info'] = [tag for tag in qa_item['quality_info'] if '重复' not in tag]
+            qa_item['duplicate_index'] = duplicate_index
+            if duplicate_index == i + 1:
                 group_counter += 1
                 group_mapping[i + 1] = group_counter
                 qa_item['group'] = group_counter
                 group_qa_count[group_counter] = 1
             else:
-                qa_item['group'] = group_mapping.get(qa_item['duplicate_index'], group_counter)
+                # A previous row can itself be a duplicate. Its assigned group
+                # is the actual group for this verified Wayfair scope.
+                qa_item['group'] = (qa_json_list[duplicate_index - 1]['group'] if scope is not None
+                                    else group_mapping.get(duplicate_index, group_counter))
                 group_qa_count[qa_item['group']] = group_qa_count.get(qa_item['group'], 0) + 1
         else:
             qa_item['quality_info'] = []

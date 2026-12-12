@@ -5,6 +5,7 @@ from typing import Optional
 from typing import Union
 import copy
 import logging
+from elasticsearch import ConflictError
 
 def insert_data(self, data: Dict[str, Any], check_duplicate: bool = None,
                 index_name: str = None,
@@ -13,13 +14,15 @@ def insert_data(self, data: Dict[str, Any], check_duplicate: bool = None,
                 basic_threshold: float = 0.7,
                 title_basic_threshold: float = 0.95,
                 refresh_imm: bool = False,
-                is_need_llm: bool = None
+                is_need_llm: bool = None,
+                *, create_only: bool = False
                 ) -> bool:
     """
     插入数据到检索库
     Args:
         data: 待插入的数据
         check_duplicate: 是否检查重复
+        create_only: 原子新增，语义检查由调用方在整批上传后执行。
         is_only_title: 是否只考虑标题相似度
         is_update_data: 若为True，查重发现重复数据时，将重复数据的del_flag设置为1并增加del_reason="cover_by_new"，然后插入新数据；若为False，发现重复则跳过插入
     Returns:
@@ -38,6 +41,13 @@ def insert_data(self, data: Dict[str, Any], check_duplicate: bool = None,
 
     if not self.process_one_data(data, index_name=index_name):
         return (False, '数据处理失败')
+
+    if create_only:
+        ori_data['_id'] = data['_id']
+        try:
+            return self.engine.insert(data, index_names=index_name, refresh_imm=refresh_imm, create_only=True), ''
+        except ConflictError:
+            return False, '数据重复'
 
     is_need_llm = self.is_need_llm if is_need_llm is None else is_need_llm
     # 检查重复

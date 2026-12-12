@@ -2,7 +2,7 @@
 
 ## Signature
 
-`insert_data_to_search_index(data_file: str, config_path: str, use_platform_index: bool=True, index_name_assign: str=None, data_type=None, platform=None, from_type=None, is_update_data: bool=False, is_only_title: bool=False, basic_threshold: float=0.7, title_basic_threshold: float=0.95, check_duplicate: bool=None, is_need_llm: bool=None, allowed_quality_levels=None, required_review_decision: str=None, result_file: str=None)`
+`insert_data_to_search_index(data_file: str, config_path: str, use_platform_index: bool=True, index_name_assign: str=None, data_type=None, platform=None, from_type=None, is_update_data: bool=False, is_only_title: bool=False, basic_threshold: float=0.7, title_basic_threshold: float=0.95, check_duplicate: bool=None, is_need_llm: bool=None, allowed_quality_levels=None, required_review_decision: str=None, result_file: str=None, chatqa_task_id: str=None)`
 
 ## Inputs
 
@@ -27,6 +27,8 @@
 `is_need_llm=False` 与 `check_duplicate=False` 不同：前者仍执行向量召回和数值阈值判重，
 仅在阈值无法确定时不调用外部 LLM；后者完全关闭查重。外部精判模型临时 429 时优先使用前者。
 
+ChatQA 传入非空 `chatqa_task_id`、单个 `index_name_assign` 和 `result_file`。每条通过质量闸门的输入必须具有相同任务 ID、`chat_auto` 来源与 `qa` 类型。按 ID 原子创建后，由控制器执行整批语义检查。中断可使用原输入重试，已有的同批 ID 只计一次。
+
 ### 什么时候该传 `check_duplicate=False`
 
 只在「已在外部确认过不重复、且默认查重会误杀」时使用，并在关闭前把真重复的记录剔掉。
@@ -43,7 +45,7 @@ wayfair 任务 74256b78 因此丢了 163 条段落。
 ## Outputs
 
 
-无返回值。逐条 `logging`：
+返回入库统计字典，指定 result_file 时原子保存 JSON。ChatQA 增加任务 ID、索引、检索配置路径和 upload_complete 检查点。逐条日志包含
 - 成功 `成功插入数据: {_id}`
 - 失败 `插入数据失败: {_id}, message: {message}`（`message` 为 `数据重复` / `数据处理失败`）
 - 异常直接 `raise`，会打断整批

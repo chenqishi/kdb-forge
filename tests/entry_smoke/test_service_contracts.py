@@ -25,6 +25,7 @@ def test_retrieval_keeps_all_twelve_post_routes():
     }
     actual = {route.path for route in service.app.routes if "POST" in getattr(route, "methods", ())}
     assert actual == expected | {
+        "/knowledge_similarity_cleanup",
         "/insert_ontology", "/get_ontology", "/list_ontologies",
         "/update_ontology", "/update_ontology_status", "/delete_ontology", "/select_ontology",
         "/list_ontology_nodes", "/get_ontology_node", "/upsert_ontology_node",

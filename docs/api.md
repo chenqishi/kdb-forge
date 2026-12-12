@@ -122,7 +122,7 @@ python -m kdb.entrypoints.cli.tools.ontology_clone \
 
 | 服务 | 接口 | 主要语义 |
 |---|---|---|
-| off_task | `/start_task`、`/task_info`、`/stop_task`、`/restart_task`、`/health`、`/task_access` | 排队、查询、停止、重启及成本估计，见[管道说明](pipelines.md) |
+| off_task | `/start_task`、`/task_info`、`/stop_task`、`/restart_task`、`/health`、`/task_access` | 原协议支持挖掘及knowledge_dedup任务；去重类型必填client，默认范围、参数和Token见[任务说明](knowledge_dedup.md#任务类型-knowledge_dedup) |
 | files | `GET|HEAD /<bucket>/<object_path>`、`POST /upload`、`POST /upload_from_url`、`GET /health` | 对象读取与上传；upload 为表单，upload_from_url 为 URL 拉取上传 |
 | multilingual | `POST /lang_predict`、`GET /health` | fastText 与语言规则识别，需真实模型 |
 | csat（独立项目） | `POST /csat_report`、`POST /inner_csat_report`、`POST /inner_external_user_id_map` | 满意度及用户映射查询 |
@@ -130,3 +130,18 @@ python -m kdb.entrypoints.cli.tools.ontology_clone \
 CSAT `/csat_report` 请求包含 `start_time`、`end_time`、`channel_type`、`client`、`timestamp`、`signature`；时间戳为 Unix 秒，签名为 `md5(secret + timestamp)`，允许时差 300 秒，可选 `include_chat_detail`。内部两个查询接口沿现有无签名协议，仅应置于相应的内部网络边界。用户映射请求含 `client/start_time/end_time`，可选 `user_id`。
 
 SQL/LLM/ES/MinIO 失败与实际写入数量必须按具体接口和当前契约处理；离线返回示例不证明真实凭据、模型与后端已可用。
+
+## 可选知识去重工具
+
+显式启用后，原检索服务增加隐藏于OpenAPI的 `POST /knowledge_dedup/mcp`，支持initialize/ping/tools/list/tools/call。Bearer凭据由服务端绑定admin、leader和具体index；默认不注册路由。六个工具、输入schema及权限配置见[去重说明](knowledge_dedup.md#sell_agents-接入与权限)。原知识路由/认证/返回保持原协议。
+
+## 待审核相似项批量处理
+
+审核页调用检索服务的 `POST /knowledge_similarity_cleanup`，`client` 必填，`index` 默认取 client，`data_type` 默认 qa。两种策略都读取离线挖掘写入的关系。
+
+| cleanup_policy | 执行与返回 | 省略 quality_level |
+| --- | --- | --- |
+| `keep_preferred`（默认） | 通过任务服务的 `POST /start_task` 提交 `knowledge_similarity_cleanup`，返回 `data.task_id`。前端按原 `/task_info` 协议查询。 | high |
+| `reject_marked` | 在本次请求内软删除自身带有效标记的待审知识。返回命中数 `data.matched_count` 和实际软删除数 `data.deleted`。 | 全部质量 |
+
+两种策略均保留原审核状态，支持显式 `quality_level: null`、关系子集和 `dry_run`。同步预览返回 `deleted=0`，兼容字段 `rejected` 在预览和正式执行时均为 0。请求参数错误返回 422。保留任务遇到同范围已排队或运行的任务返回原 409 回执。并发修改会跳过对应记录，未能完成的写入返回 500 和已确认的数量。[整理与审核规则](knowledge_dedup.md#待审核相似知识整理)

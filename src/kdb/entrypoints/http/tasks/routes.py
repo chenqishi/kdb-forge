@@ -2,6 +2,11 @@ from datetime import datetime
 from flask import jsonify
 from flask import request
 from kdb.mining.tasks.estimation.document import asscess_document_clear_price
+from kdb.mining.tasks.deduplication import estimate_task, normalize_task_info
+from kdb.mining.tasks.dedup_dispatch import dedup_submission_guard, KNOWLEDGE_TASK_TYPES
+from kdb.mining.tasks.similarity_cleanup import (
+    normalize_task_info as normalize_cleanup, estimate_task as estimate_cleanup,
+)
 from kdb.mining.tasks.identifiers import generate_task_id
 from kdb.mining.tasks.queue import add_task_to_queue
 from kdb.mining.tasks.records import get_task_full_info
@@ -12,6 +17,7 @@ from kdb.mining.tasks.records import update_task_status
 from kdb.mining.tasks.resources import release_task_resources
 import kdb.mining.tasks.state as runtime_state
 import logging
+import json
 import psutil
 import traceback
 
@@ -30,11 +36,17 @@ def start_task():
             return jsonify({"code": 400, "msg": "task_type和task_info参数不能为空"}), 400
 
         # 验证task_type
-        if task_type not in ['document_qa_mining', 'document_qa_segment_mining', 'chat_qa_mining', 'html_qa_segment_mining', 'excel_qa_segment_upload']:
+        if task_type not in ['document_qa_mining', 'document_qa_segment_mining', 'chat_qa_mining', 'html_qa_segment_mining', 'excel_qa_segment_upload', *KNOWLEDGE_TASK_TYPES]:
             return jsonify({"code": 400, "msg": f"不支持的任务类型: {task_type}"}), 400
 
         # 验证task_info格式
-        if task_type in ['document_qa_mining', 'document_qa_segment_mining', 'excel_qa_segment_upload']:
+        if task_type in KNOWLEDGE_TASK_TYPES:
+            try:
+                normalize = normalize_cleanup if task_type == 'knowledge_similarity_cleanup' else normalize_task_info
+                task_info = normalize(task_info)
+            except ValueError as exc:
+                return jsonify({'code': 400, 'msg': str(exc)}), 400
+        elif task_type in ['document_qa_mining', 'document_qa_segment_mining', 'excel_qa_segment_upload']:
             if 'files' not in task_info or 'index_name' not in task_info:
                 return jsonify({"code": 400, "msg": f"{task_type}类型需要files和index_name参数"}), 400
         elif task_type == 'chat_qa_mining':
@@ -43,35 +55,29 @@ def start_task():
             if missing_fields:
                 return jsonify({"code": 400, "msg": f"chat_qa_mining类型需要以下参数: {', '.join(missing_fields)}"}), 400
 
-        # 生成task_id
-        task_id = generate_task_id(task_type, task_info)
-
-        # 检查任务是否已存在
-        existing_task = get_task_info(task_id)
-        if existing_task:
+        with dedup_submission_guard(task_type, task_info) as active_task:
+            if active_task:
+                return jsonify({"code": 409, "msg": "同一知识库和知识类型已有去重任务排队或运行",
+                                "data": {"task_id": active_task['task_id'],
+                                         "task_type": active_task.get('task_type', 'knowledge_dedup')}}), 409
+            task_id = generate_task_id(task_type, task_info)
+            existing_task = get_task_info(task_id)
+            if existing_task:
+                return jsonify({"code": 409, "msg": "任务已存在",
+                                "data": {"task_id": task_id}}), 409
+            if not insert_task_record(task_id, task_type, task_info):
+                return jsonify({"code": 500, "msg": "创建任务记录失败"}), 500
+            add_task_to_queue(task_id, task_type, task_info)
             return jsonify({
-                "code": 409,
-                "msg": "任务已存在",
-                "data": {"task_id": task_id}
-            }), 409
-
-        # 插入任务记录
-        if not insert_task_record(task_id, task_type, task_info):
-            return jsonify({"code": 500, "msg": "创建任务记录失败"}), 500
-
-        # 将任务添加到队列中
-        add_task_to_queue(task_id, task_type, task_info)
-
-        return jsonify({
-            "code": 0,
-            "msg": "任务已加入队列",
-            "data": {
-                "task_id": task_id,
-                "queue_size": runtime_state.task_queue.qsize(),
-                "current_resource_usage": runtime_state.current_resource_usage,
-                "max_concurrency": runtime_state.max_total_concurrency
-            }
-        })
+                "code": 0,
+                "msg": "任务已加入队列",
+                "data": {
+                    "task_id": task_id,
+                    "queue_size": runtime_state.task_queue.qsize(),
+                    "current_resource_usage": runtime_state.current_resource_usage,
+                    "max_concurrency": runtime_state.max_total_concurrency
+                }
+            })
 
     except Exception as e:
         tb = traceback.format_exc()
@@ -142,6 +148,7 @@ def stop_task():
                     process.wait(timeout=3)
                 except psutil.TimeoutExpired:
                     process.kill()
+                    process.wait(timeout=3)
                     logging.warning(f"任务 {task_id} (PID: {pid}) 强制终止")
 
                 # 从映射中移除
@@ -151,7 +158,16 @@ def stop_task():
                 release_task_resources(task_id)
 
                 # 更新数据库状态（状态编码：1-异常）
-                update_task_status(task_id, 1, "手动停止")
+                task = get_task_info(task_id)
+                stopped_result = None
+                if task and task.get('task_type') in KNOWLEDGE_TASK_TYPES:
+                    result = dict(task.get('task_result') or {})
+                    result.update(status='stopped', stopped_at=datetime.now().isoformat())
+                    stopped_result = json.dumps(result, ensure_ascii=False)
+                saved = (update_task_status(task_id, 1, "手动停止", task_result=stopped_result)
+                         if stopped_result is not None else update_task_status(task_id, 1, "手动停止"))
+                if not saved:
+                    raise RuntimeError('failed to persist stopped task status')
 
                 logging.info(f"任务 {task_id} (PID: {pid}) 已停止")
                 return jsonify({
@@ -199,9 +215,17 @@ def restart_task():
         if not task_type or not task_info:
             return jsonify({"code": 400, "msg": "任务信息不完整，缺少task_type或task_info"}), 400
 
+        if task_type in KNOWLEDGE_TASK_TYPES:
+            try:
+                normalize = normalize_cleanup if task_type == 'knowledge_similarity_cleanup' else normalize_task_info
+                task_info = normalize(task_info)
+            except ValueError as exc:
+                return jsonify({'code': 400, 'msg': str(exc)}), 400
+
         logging.info(f"任务信息获取成功: task_type={task_type}")
 
         # 检查任务是否正在运行
+        stale_process = False
         if task_id in runtime_state.task_pid_mapping:
             pid = runtime_state.task_pid_mapping[task_id]
             if psutil.pid_exists(pid):
@@ -214,29 +238,29 @@ def restart_task():
                 # 进程不存在但在映射中，清理映射
                 runtime_state.task_pid_mapping.pop(task_id, None)
                 release_task_resources(task_id)
+                stale_process = True
 
-        # 2. 重置任务状态
-        if not reset_task_status(task_id):
-            return jsonify({"code": 500, "msg": "重置任务状态失败"}), 500
-
-        logging.info(f"任务状态重置成功: {task_id}")
-
-        # 3. 将任务加入队列
-        add_task_to_queue(task_id, task_type, task_info)
-
-        logging.info(f"任务已重新加入队列: {task_id}")
-
-        return jsonify({
-            "code": 0,
-            "msg": "任务重启成功，已加入队列",
-            "data": {
-                "task_id": task_id,
-                "task_type": task_type,
-                "queue_size": runtime_state.task_queue.qsize(),
-                "current_resource_usage": runtime_state.current_resource_usage,
-                "max_concurrency": runtime_state.max_total_concurrency
-            }
-        })
+        with dedup_submission_guard(task_type, task_info,
+                                    exclude_task_id=task_id if stale_process else None) as active_task:
+            if active_task:
+                return jsonify({"code": 409, "msg": "同一知识库和知识类型已有去重任务排队或运行",
+                                "data": {"task_id": active_task['task_id'],
+                                         "task_type": active_task.get('task_type', 'knowledge_dedup')}}), 409
+            if not reset_task_status(task_id):
+                return jsonify({"code": 500, "msg": "重置任务状态失败"}), 500
+            add_task_to_queue(task_id, task_type, task_info)
+            logging.info(f"任务已重新加入队列: {task_id}")
+            return jsonify({
+                "code": 0,
+                "msg": "任务重启成功，已加入队列",
+                "data": {
+                    "task_id": task_id,
+                    "task_type": task_type,
+                    "queue_size": runtime_state.task_queue.qsize(),
+                    "current_resource_usage": runtime_state.current_resource_usage,
+                    "max_concurrency": runtime_state.max_total_concurrency
+                }
+            })
 
     except Exception as e:
         tb = traceback.format_exc()
@@ -275,8 +299,16 @@ def task_access():
         if not task_type or not task_info:
             return jsonify({"code": 400, "msg": "task_type和task_info参数不能为空"}), 400
 
-        # 目前只实现document_qa_segment_mining的估算
-        if task_type == 'document_qa_segment_mining':
+        if task_type in KNOWLEDGE_TASK_TYPES:
+            try:
+                normalize = normalize_cleanup if task_type == 'knowledge_similarity_cleanup' else normalize_task_info
+                options = normalize(task_info)
+            except ValueError as exc:
+                return jsonify({'code': 400, 'msg': str(exc)}), 400
+            estimate = estimate_cleanup if task_type == 'knowledge_similarity_cleanup' else estimate_task
+            result = estimate(options, runtime_state.script_base_dir)
+            return jsonify({'code': 0, 'msg': '评估成功', 'data': result})
+        elif task_type == 'document_qa_segment_mining':
             # 验证task_info中是否包含files参数
             if 'files' not in task_info:
                 return jsonify({"code": 400, "msg": "task_info中缺少files参数"}), 400
@@ -330,7 +362,7 @@ def task_access():
             # 其他任务类型暂不支持
             return jsonify({
                 "code": 400,
-                "msg": f"暂不支持评估的任务类型: {task_type}，目前只支持document_qa_segment_mining"
+                "msg": f"暂不支持评估的任务类型: {task_type}，支持document_qa_segment_mining、knowledge_dedup和knowledge_similarity_cleanup"
             }), 400
 
     except Exception as e:

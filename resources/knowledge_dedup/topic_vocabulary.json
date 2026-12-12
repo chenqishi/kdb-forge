@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "generic_terms": [
+    "条约", "条款", "要求", "规则", "平台", "跨境", "申请", "入驻",
+    "办理", "流程", "相关", "说明", "提供", "必须", "支持"
+  ],
+  "industries": [
+    {
+      "level1": "跨境",
+      "level2": "平台",
+      "terms": [
+        {"term": "wayfair", "aliases": []},
+        {"term": "mercado", "aliases": ["Mercado Libre", "MercadoLibre", "美客多"]},
+        {"term": "bol", "aliases": ["Bol.com"]},
+        {"term": "lowes", "aliases": ["Lowe's", "Lowe’s"]},
+        {"term": "joom", "aliases": []}
+      ]
+    },
+    {
+      "level1": "跨境",
+      "level2": "支付",
+      "terms": [
+        {"term": "payoneer", "aliases": ["派安盈"]}
+      ]
+    }
+  ]
+}

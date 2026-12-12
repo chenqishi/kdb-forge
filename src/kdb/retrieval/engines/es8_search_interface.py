@@ -236,6 +236,8 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
                 "data_type": {"type": "keyword"}, "platform": {"type": "keyword"},
                 "dataset": {"type": "keyword", "index": False}, "audit_result": {"type": "integer"},
                 "del_flag": {"type": "integer"},
+                "similarity_info": {"type": "object", "enabled": False},
+                "dedup_check": {"type": "object", "enabled": False},
                 "quality_level": {"type": "keyword", "normalizer": "lowercase"},
                 "keywords": {"type": "keyword"}, "tags": {"type": "keyword"},
                 "indexes": {
@@ -536,7 +538,8 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
                     vector, k=vector_k, filter_query=filter_query,
                     with_inner_hits=with_inner_hits,
                 ))
-        body: Dict[str, Any] = {"must": [filter_query]}
+        filter_key = "filter" if query.get("score_filters") is False else "must"
+        body: Dict[str, Any] = {filter_key: [filter_query]}
         if should:
             body["should"] = should
             body["minimum_should_match"] = 1
@@ -777,8 +780,9 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
     # ------------------------------------------------------------------
     # CRUD
     # ------------------------------------------------------------------
-    def insert(self, data: Dict[str, Any], index_names: IndexNames = None, refresh_imm: bool = False) -> bool:
-        """用 ES8 update(doc_as_upsert) 写入一条已含向量的文档。"""
+    def insert(self, data: Dict[str, Any], index_names: IndexNames = None, refresh_imm: bool = False,
+               *, create_only: bool = False) -> bool:
+        """写入带向量的文档。create_only 使用 ES 原子创建，已有记录返回版本冲突。"""
         if "_id" not in data:
             logger.error("数据必须包含_id字段")
             return False
@@ -804,8 +808,12 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
         ok = True
         for binding, names in self._group_indexes(index_names):
             for index in names:
-                response = binding.es.update(index=index, id=doc_id, doc=payload, doc_as_upsert=True, refresh=refresh_imm)
-                ok = ok and _response_value(response, "result") in {"created", "updated", "noop"}
+                if create_only:
+                    response = binding.es.create(index=index, id=doc_id, document=payload, refresh=refresh_imm)
+                    ok = ok and _response_value(response, "result") == "created"
+                else:
+                    response = binding.es.update(index=index, id=doc_id, doc=payload, doc_as_upsert=True, refresh=refresh_imm)
+                    ok = ok and _response_value(response, "result") in {"created", "updated", "noop"}
                 if refresh_imm:
                     binding.es.indices.refresh(index=index)
         return ok
@@ -869,9 +877,11 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
     def search(self, query: Optional[Dict[str, Any]] = None, size: int = 10, index_names: IndexNames = None) -> List[Dict[str, Any]]:
         """执行单路 BM25/native KNN 混合 query。"""
         query = query or {}
+        size = 10 if size is None else size
         results: List[Dict[str, Any]] = []
         for binding, names in self._group_indexes(index_names):
-            response = self._search_request(binding.es, names, self._build_search_query(query), size=size)
+            response = self._search_request(binding.es, names, self._build_search_query(query, vector_k=size or 10),
+                                            size=size, source_excludes=query.get('source_excludes'))
             results.extend(self._hits(response))
         return results
 

@@ -2,15 +2,17 @@
 
 ## Signature
 
-`search(self, query: Optional[Dict[str, Any]]=None, size: int=10, index_names: IndexNames=None) -> List[Dict[str, Any]]`
+`EsSearchInterfaceES8.search(self, query: Optional[Dict[str, Any]]=None, size: int=10, index_names: IndexNames=None) -> List[Dict[str, Any]]`
 
 ## Inputs
 
 query、size、目标索引。
 
+query可显式携带source_excludes字段列表，只影响ES返回_source，不改变query DSL/KNN向量计算。缺省仍返回原有字段，其他调用方行为不变。
+
 ## Outputs
 
-旧单路检索结果列表。
+旧单路检索结果列表。native KNN 的 k 随请求 size 增长，确保离线Top60不被默认k=10截断；size=None使用10条，size=0仍保留空返回语义。不设置min_score，不增加审核/platform过滤。
 
 ## SQL
 

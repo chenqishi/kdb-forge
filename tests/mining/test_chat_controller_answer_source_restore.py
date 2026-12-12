@@ -66,6 +66,44 @@ def test_schema_stage_preserves_task_id_contract():
     assert '--field_num=5' in cmd
 
 
+def test_chatqa_upload_immediately_runs_scoped_cleanup_and_resumes(tmp_path):
+    import shlex
+    from unittest.mock import Mock
+
+    controller = _controller()
+    controller.config_dir = str(tmp_path)
+    controller.index = controller.index_name = 'mercado'
+    controller.insert_result_file_path = str(tmp_path / 'result.json')
+    (tmp_path / 'config_for_search_index.json').write_text('{}')
+    controller._validate_search_data_client_scope = Mock(return_value=True)
+    controller._remaining_task_timeout_seconds = Mock(return_value=None)
+    controller.predict_credits = controller.calculate_credits = Mock()
+    controller.status_updater = Mock()
+    controller.count_qa_results = Mock(return_value={'insert_stats': {}})
+    earlier = ['stage_1_extract_data_from_sql', 'stage_2_generate_qa', 'stage_3_qa_quality', 'stage_4_schema_transform']
+    for name in earlier:
+        setattr(controller, name, Mock(return_value=True))
+    commands = []
+    def run(cmd, stage):
+        commands.append((stage, shlex.split(cmd)))
+        if stage == 'index_insert':
+            (tmp_path / 'result.json').write_text(json.dumps(dict(upload_complete=True, index='mercado',
+                                                                   chatqa_task_id=controller.task_id)))
+        return stage == 'index_insert' or len(commands) > 2
+
+    controller._run_command = run
+    assert controller.run_all_stages() is False
+    assert [stage for stage, _ in commands] == ['index_insert', 'similarity_cleanup']
+    assert '--chatqa_task_id=task-restore' in commands[0][1] and '--allowed_quality_levels=high' in commands[0][1]
+    assert commands[1][1][-4:] == ['--index', 'mercado', '--task-id', 'task-restore']
+    controller.status_updater.update_task_run_status.assert_called_with(controller.task_id, 1, 'error')
+    assert controller.run_all_stages() is True
+    assert [stage for stage, _ in commands] == ['index_insert', 'similarity_cleanup', 'similarity_cleanup']
+    for name in earlier:
+        getattr(controller, name).assert_called_once()
+    controller.status_updater.update_task_run_status.assert_called_with(controller.task_id, 3, 'completed')
+
+
 def test_schema_stage_carries_explicit_category_contract():
     controller = _controller()
     controller.category_id = '2084870960369385473'

@@ -2,7 +2,7 @@
 
 ## Signature
 
-`insert(self, data: Dict[str, Any], index_names: IndexNames=None, refresh_imm: bool=False) -> bool`
+`insert(self, data: Dict[str, Any], index_names: IndexNames=None, refresh_imm: bool=False, *, create_only: bool=False) -> bool`
 
 ## Inputs
 
@@ -10,7 +10,7 @@
 
 ## Outputs
 
-所有目标索引通过 ES8 `update(doc=..., doc_as_upsert=True)` upsert 成功返回 True。
+默认按 ES8 upsert 写入。create_only 使用 ES create，已有 ID 时将版本冲突交给调用方。成功返回 True。
 
 ## SQL
 

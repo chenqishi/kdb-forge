@@ -360,6 +360,25 @@ def start_mining_task(task_type, task_info, task_id):
             logging.error(f"启动任务失败: {e}")
             return None
 
+    elif task_type in ('knowledge_dedup', 'knowledge_similarity_cleanup'):
+        module_name = ('kdb.entrypoints.cli.knowledge_dedup_task' if task_type == 'knowledge_dedup'
+                       else 'kdb.entrypoints.cli.knowledge_similarity_cleanup_task')
+        try:
+            task_log_dir = os.path.join(runtime_state.script_base_dir, 'log', 'off_task')
+            os.makedirs(task_log_dir, exist_ok=True)
+            cmd = [sys.executable, '-m', module_name, '--script-dir', runtime_state.script_base_dir,
+                   '--task-id', task_id, '--task-info', json.dumps(task_info, ensure_ascii=False)]
+            with open(os.path.join(task_log_dir, f'{task_id}.log'), 'a', encoding='utf-8') as log_file:
+                log_file.write(f'知识去重任务 {task_id} 启动于 {datetime.now().isoformat()}\n')
+                log_file.flush()
+                process = subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT,
+                    cwd=runtime_state.script_base_dir, env=subprocess_env(), text=True, bufsize=1)
+            logging.info('知识去重任务启动成功: task_id=%s pid=%s', task_id, process.pid)
+            return process.pid
+        except Exception:
+            logging.exception('启动知识去重任务失败: %s', task_id)
+            return None
+
     else:
         logging.error(f"不支持的任务类型: {task_type}")
         return None
