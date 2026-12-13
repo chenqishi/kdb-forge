@@ -2,7 +2,7 @@
 
 ## Signature
 
-`search_data_by_query(self, query: str, index_names: str=None, condition_dicts: List[Dict[str, Any]]=None, size: int=10, search_type: str='qa', data_type: str='text', use_synonyms=False, exclude_condition_dicts: Optional[List[Dict[str, Any]]]=None)`
+`search_data_by_query(self, query: str, index_names: str=None, condition_dicts: List[Dict[str, Any]]=None, size: int=10, search_type: str='qa', data_type: str='text', use_synonyms=False, exclude_condition_dicts: Optional[List[Dict[str, Any]]]=None, ontology_constraint: Optional[Dict[str, Any]]=None)`
 
 ## Description
 
@@ -20,6 +20,7 @@
 - `data_type` (str) — 含 `'image'` 时把图片相似度并入
 - `use_synonyms` (bool)
 - `exclude_condition_dicts` 可省略。命中任一非空条件组即排除。默认审核条件只补在正向条件组，排除组只匹配调用方给定的字段。
+- `ontology_constraint` 可省略。启用时先在查询态 ES DSL 中附加本体短语过滤；若命中数低于 `min_hits_fallback`（默认 1），自动降级为一次去掉短语过滤的本体锚定查询（`query` 前置 `name` + 前 2 个去重 `terms`，保留正向与排除过滤）。
 
 ## Outputs
 

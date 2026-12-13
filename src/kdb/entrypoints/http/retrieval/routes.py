@@ -50,6 +50,7 @@ async def search(request: SearchRequest):
                 index_names=request.index_names, 
                 condition_dicts=request.condition_dicts, 
                 exclude_condition_dicts=request.exclude_condition_dicts,
+                ontology_constraint=request.ontology_constraint.model_dump() if request.ontology_constraint is not None else None,
                 size=request.top_k,
                 search_type=request.search_type,
                 data_type=request.data_type,

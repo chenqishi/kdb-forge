@@ -681,3 +681,206 @@ def test_search_nodes_multi_usage_level_filter_version_cache_and_wide_valueset_g
                                    if_none_match_version=res["bundle_version"])
     assert cached["not_modified"] is True and cached["items"] == []
     assert cached["bundle_version"] == res["bundle_version"]
+
+
+class _FakeEmbedder:
+    def __init__(self, vectors, model="text-embedding-v3", dimension=4, fail_on=None):
+        self.vectors = vectors
+        self.model = model
+        self.dimension = dimension
+        self.fail_on = fail_on
+        self.calls = []
+
+    def text2embedding(self, text):
+        self.calls.append(text)
+        if self.fail_on and self.fail_on(text):
+            raise RuntimeError("dashscope timeout")
+        if isinstance(text, list):
+            return [self._vec(t) for t in text]
+        return self._vec(text)
+
+    def _vec(self, t):
+        for key, vec in self.vectors.items():
+            if key in t:
+                return vec
+        return [0.0, 0.0, 0.0, 1.0]
+
+
+def test_embedding_pack_unpack_and_vector_search_with_cache_and_fail_open():
+    from collections import OrderedDict
+    import numpy as np
+    from kdb.retrieval.ontology.nodes import (
+        compute_vector_scores, normalize_and_pack_embedding, normalize_embedding_vector, unpack_embedding,
+    )
+
+    packed = normalize_and_pack_embedding([3.0, 4.0, 0.0, 0.0])
+    assert packed is not None and len(packed) == 16
+    unpacked = unpack_embedding(packed, expected_dim=4)
+    assert unpacked is not None and np.allclose(unpacked, [0.6, 0.8, 0.0, 0.0], atol=1e-6)
+    assert unpack_embedding(packed, expected_dim=8) is None
+
+    store = ConvergedMemoryStore()
+    node_svc_init = OntologyNodeService(store)
+    n1 = node_svc_init.upsert_node({
+        "node_type": "term", "client": "wayfair", "ontology_name": "Wayfair", "audit_status": "approved",
+        "data_json": {"name": "Non-WC Hub", "alias_name": ["非西海岸枢纽"], "description": "中部或东海岸枢纽仓"},
+    })["node"]
+    oid = n1["ontology_id"]
+    n2 = node_svc_init.upsert_node({
+        "node_type": "term", "client": "wayfair", "ontology_id": oid, "audit_status": "approved",
+        "data_json": {"name": "SPO", "alias_name": ["小包订单"], "description": "小件包裹履约"},
+    })["node"]
+
+    # Attach persisted unit embeddings to the two stored rows.
+    store.nodes[n1["node_id"]].embedding = normalize_and_pack_embedding([1.0, 0.0, 0.0, 0.0])
+    store.nodes[n1["node_id"]].embedding_model = "text-embedding-v3:4"
+    store.nodes[n1["node_id"]].embedding_content_hash = n1["content_hash"]
+    store.nodes[n2["node_id"]].embedding = normalize_and_pack_embedding([0.0, 1.0, 0.0, 0.0])
+    store.nodes[n2["node_id"]].embedding_model = "text-embedding-v3:4"
+    store.nodes[n2["node_id"]].embedding_content_hash = n2["content_hash"]
+
+    embedder = _FakeEmbedder({"运费补贴": [0.95, 0.05, 0.0, 0.0], "东岸仓": [0.95, 0.05, 0.0, 0.0], "小包裹": [0.05, 0.95, 0.0, 0.0]})
+    cache = OrderedDict()
+    svc = OntologyNodeService(store, embedder=embedder, vector_cache=cache)
+
+    # Pure semantic query (zero lexical overlap with Non-WC Hub) hits via vector recall!
+    res = svc.search_nodes(client="wayfair", query="运费补贴规则", usages=["retrieval"])
+    assert res["items"][0]["name"] == "Non-WC Hub"
+    assert res["items"][0]["match_source"] == "vector"
+    assert len(embedder.calls) == 1
+    assert len(cache) == 1
+
+    # Query with both lexical overlap and vector alignment yields hybrid match_source!
+    res_hybrid = svc.search_nodes(client="wayfair", query="东岸仓怎么收费", usages=["retrieval"])
+    assert res_hybrid["items"][0]["name"] == "Non-WC Hub"
+    assert res_hybrid["items"][0]["match_source"] == "hybrid"
+
+    # Second query against same bundle_version reuses cached matrix entry.
+    res2 = svc.search_nodes(client="wayfair", query="小包裹发货", usages=["retrieval"])
+    assert res2["items"][0]["name"] == "SPO"
+    assert len(cache) == 1 and len(embedder.calls) == 3
+
+    # Direct compute_vector_scores matches expected cosine.
+    scores = compute_vector_scores(
+        normalize_embedding_vector([1.0, 0.0, 0.0, 0.0]),
+        [store.nodes[n1["node_id"]], store.nodes[n2["node_id"]]],
+        bundle_version=res["bundle_version"], model_id="text-embedding-v3:4", cache=cache,
+    )
+    assert scores[n1["node_id"]] > 0.99 and abs(scores[n2["node_id"]]) < 1e-6
+
+    # Fail-open when embedder times out: lexical / exact_alias still succeeds without raising!
+    failing = _FakeEmbedder({}, fail_on=lambda _: True)
+    svc_fail = OntologyNodeService(store, embedder=failing, vector_cache=OrderedDict())
+    res_fallback = svc_fail.search_nodes(client="wayfair", query="Non-WC Hub 费用", usages=["retrieval"])
+    assert res_fallback["items"][0]["name"] == "Non-WC Hub"
+    assert res_fallback["items"][0]["match_source"] == "exact_alias"
+
+    # When no nodes have persisted embeddings, embedder is never called.
+    store.nodes[n1["node_id"]].embedding = None
+    store.nodes[n2["node_id"]].embedding = None
+    unused_embedder = _FakeEmbedder({})
+    svc_no_vec = OntologyNodeService(store, embedder=unused_embedder, vector_cache=OrderedDict())
+    res_lex = svc_no_vec.search_nodes(client="wayfair", query="SPO 流程", usages=["retrieval"])
+    assert res_lex["items"][0]["name"] == "SPO"
+    assert unused_embedder.calls == []
+
+
+def test_node_repository_embedding_persistence_skip_failopen_and_backfill_cli(capsys):
+    from datetime import datetime
+    import json
+    from kdb.entrypoints.cli.tools.ontology_backfill_nodes import main as backfill_main
+    from kdb.retrieval.ontology.node_repository import OntologyNodeRepository
+    from kdb.retrieval.ontology.nodes import OntologyNodeRow, validate_single_node
+
+    # 1. Repository compute helper skips manifest, batches <=10, and fails open per batch.
+    batch_sizes = []
+
+    class _BatchTrackEmbedder(_FakeEmbedder):
+        def text2embedding(self, text):
+            batch_sizes.append(len(text) if isinstance(text, list) else 1)
+            return super().text2embedding(text)
+
+    # 12 business specs + 1 manifest -> batches of [10, 2]
+    emb = _BatchTrackEmbedder({}, dimension=4, fail_on=lambda t: isinstance(t, list) and len(t) == 2)
+    repo = OntologyNodeRepository(connector=None, embedder=emb)
+    specs = [{"node_key": "manifest:__root__", "node_type": "manifest", "name": "M", "content_hash": "h0"}]
+    for i in range(12):
+        specs.append({
+            "node_key": f"term:t{i}", "node_type": "term", "name": f"T{i}",
+            "alias_name": [], "description": f"desc {i}", "data_json": {"name": f"T{i}", "description": f"desc {i}"},
+            "content_hash": f"hash{i}",
+        })
+    out = repo._compute_embeddings_for_specs(specs)
+    assert batch_sizes == [10, 2]
+    assert "manifest:__root__" not in out
+    assert all(out[f"term:t{i}"][0] is not None and out[f"term:t{i}"][1] == "text-embedding-v3:4" for i in range(10))
+    # Failed second batch fails open to (None, "", "") instead of raising.
+    assert out["term:t10"] == (None, "", "") and out["term:t11"] == (None, "", "")
+
+    # 2. _needs_embedding skips when content_hash & model match, recomputes on content/model change or NULL.
+    blob = out["term:t0"][0]
+    assert repo._needs_embedding(blob, "text-embedding-v3:4", "hash0", "hash0", "term") is False
+    assert repo._needs_embedding(blob, "text-embedding-v3:4", "hash0", "hash_new", "term") is True
+    assert repo._needs_embedding(blob, "text-embedding-v2:4", "hash0", "hash0", "term") is True
+    assert repo._needs_embedding(None, "", "", "hash0", "term") is True
+    assert repo._needs_embedding(None, "", "", "h0", "manifest") is False
+
+    # 3. backfill_embeddings enforces batch_size <= 10, skips up-to-date rows, updates stale/NULL rows via CLI.
+    stored_rows = {}
+    for i in range(12):
+        nid = f"{i:032x}"
+        is_fresh = i < 2
+        stored_rows[nid] = {
+            "id": i + 1, "node_id": nid, "ontology_id": "a" * 32, "client": "wayfair", "product": "", "app": "",
+            "node_type": "term", "node_key": f"term:t{i}", "name": f"T{i}", "alias_name": "[]",
+            "description": f"desc {i}", "data_json": json.dumps({"name": f"T{i}", "description": f"desc {i}"}),
+            "usages": '["retrieval"]', "scenes": "[]", "parent_node_ids": "[]", "hierarchy_level": 0,
+            "content_hash": f"hash{i}",
+            "embedding": blob if is_fresh else None,
+            "embedding_model": "text-embedding-v3:4" if is_fresh else "",
+            "embedding_content_hash": f"hash{i}" if is_fresh else "",
+            "status": "active", "audit_status": "approved", "revision": 1,
+            "create_time": datetime(2026, 12, 10, 0, 0, 0), "update_time": datetime(2026, 12, 10, 0, 0, 0), "del_flag": 0,
+        }
+
+    written_updates = []
+
+    class _FakeCursor:
+        def execute(self, sql, params=()):
+            written_updates.append((sql, params))
+            if "SET `embedding` = %s" in sql:
+                packed, mid, chash, nid = params
+                stored_rows[nid]["embedding"] = packed
+                stored_rows[nid]["embedding_model"] = mid
+                stored_rows[nid]["embedding_content_hash"] = chash
+
+    cli_batch_sizes = []
+
+    class _CliEmbedder(_FakeEmbedder):
+        def text2embedding(self, text):
+            cli_batch_sizes.append(len(text) if isinstance(text, list) else 1)
+            return super().text2embedding(text)
+
+    cli_repo = OntologyNodeRepository(connector=None, embedder=_CliEmbedder({}, dimension=4))
+    cli_repo._read = lambda sql, params: list(stored_rows.values())
+    cli_repo._tx = lambda fn: fn(_FakeCursor())
+
+    # Pass --batch-size 50 -> must cap at 10! 10 pending nodes -> 1 batch of 10, 2 skipped.
+    rc = backfill_main(["--backfill-embeddings", "--batch-size", "50"], repo=cli_repo)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["success"] is True
+    assert payload["batch_size"] == 10
+    assert payload["skipped_up_to_date"] == 2
+    assert payload["pending_nodes"] == 10
+    assert payload["updated_nodes"] == 10
+    assert payload["failed_nodes"] == 0
+    assert cli_batch_sizes == [10]
+    assert all(r["embedding"] is not None for r in stored_rows.values())
+
+    # Running a second time is idempotent -> 0 pending, 0 embedder calls!
+    rc2 = backfill_main(["--backfill-embeddings"], repo=cli_repo)
+    assert rc2 == 0
+    payload2 = json.loads(capsys.readouterr().out)
+    assert payload2["pending_nodes"] == 0 and payload2["updated_nodes"] == 0
+    assert cli_batch_sizes == [10]

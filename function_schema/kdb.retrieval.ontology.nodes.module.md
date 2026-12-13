@@ -8,6 +8,7 @@
 - `compute_hierarchy_levels(nodes: Sequence[OntologyNodeRow]) -> Dict[str, int]`
 - `decompose_document(doc: Dict[str, Any], ontology_id: str, app="", status="active", audit_status="pending") -> List[Dict[str, Any]]`
 - `aggregate_legacy_document(nodes: Sequence[OntologyNodeRow]) -> Optional[AggregatedLegacyRow]`
+- `embedding_model_id(embedder)` / `build_node_embedding_text(...)` / `normalize_embedding_vector(vector)` / `normalize_and_pack_embedding(vector)` / `unpack_embedding(blob, expected_dim=None)` / `compute_vector_scores(query_vec, candidates, all_scope_nodes=None, bundle_version=None, model_id=None, cache=None)`
 - `rank_nodes_for_query(candidates, query="", top_k=40, include_linked=True, all_scope_nodes=None, vector_scores=None) -> List[Dict[str, Any]]`
 
 ## Inputs

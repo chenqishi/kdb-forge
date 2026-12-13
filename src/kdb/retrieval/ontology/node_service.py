@@ -1,14 +1,20 @@
 """Fine-grained ontology node management, per-node auditing, and retrieval search service."""
+from collections import OrderedDict
+import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence
 
 from .errors import OntologyError, ONTOLOGY_BAD_REQUEST, ONTOLOGY_NOT_FOUND
 from .node_repository import OntologyNodeRepository
-from .nodes import (OntologyNodeRow, normalize_parent_node_ids, normalize_scenes, normalize_usages,
-                    rank_nodes_for_query, validate_single_node)
+from .nodes import (OntologyNodeRow, compute_vector_scores, embedding_model_id,
+                    normalize_embedding_vector, normalize_parent_node_ids, normalize_scenes,
+                    normalize_usages, rank_nodes_for_query, validate_single_node)
 from .schema import (BUSINESS_NODE_TYPES, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, NODE_TYPES,
                      SCOPE_CODE_PATTERN, USAGE_VALUES)
 from .service import _app, _require_client_for_app, _status, _value, describe_scope
+
+logger = logging.getLogger(__name__)
+_BUNDLE_VECTOR_CACHE: OrderedDict = OrderedDict()
 
 NODE_META_FIELDS = (
     "node_id", "ontology_id", "client", "product", "app", "node_type", "node_key",
@@ -41,8 +47,11 @@ def _node_full(row: OntologyNodeRow) -> Dict[str, Any]:
 
 
 class OntologyNodeService:
-    def __init__(self, repo: OntologyNodeRepository):
+    def __init__(self, repo: OntologyNodeRepository, embedder: Any = None,
+                 vector_cache: Optional[OrderedDict] = None):
         self.repo = repo
+        self.embedder = embedder
+        self._vector_cache = _BUNDLE_VECTOR_CACHE if vector_cache is None else vector_cache
 
     def get_node(self, node_id: str, include_deleted: bool = False,
                  audit_status: str = "approved", app: Optional[str] = None) -> Dict[str, Any]:
@@ -226,9 +235,28 @@ class OntologyNodeService:
                 "items": [],
             }
         filtered, all_approved = found["filtered"], found["all_approved"]
+        vector_scores: Optional[Dict[str, float]] = None
+        clean_query = (query or "").strip()
+        if clean_query and filtered and self.embedder is not None:
+            has_any_vector = any(n.embedding for n in filtered)
+            if has_any_vector:
+                try:
+                    q_vec = normalize_embedding_vector(self.embedder.text2embedding(clean_query))
+                    if q_vec is not None:
+                        scores = compute_vector_scores(
+                            q_vec, filtered, all_scope_nodes=all_approved,
+                            bundle_version=found["bundle_version"],
+                            model_id=embedding_model_id(self.embedder),
+                            cache=self._vector_cache,
+                        )
+                        if scores:
+                            vector_scores = scores
+                except Exception:
+                    logger.warning("ontology query embedding failed (fail-open to lexical)", exc_info=True)
         ranked = rank_nodes_for_query(
             filtered, query=query or "", top_k=top_k,
             include_linked=bool(include_linked), all_scope_nodes=all_approved,
+            vector_scores=vector_scores,
         )
         return {
             "success": True, "message": "",

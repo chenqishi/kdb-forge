@@ -8,7 +8,7 @@
 
 | 方法与路径 | 主要输入 | 输出与行为 |
 |---|---|---|
-| `POST /search` | `text`，可选 `top_k=100`、`index_names`、`condition_dicts`、`exclude_condition_dicts`、`search_type=qa`、`data_type=text`、`use_synonyms=false` | `{results:[{id,q,a,score,…}]}` |
+| `POST /search` | `text`，可选 `top_k=100`、`index_names`、`condition_dicts`、`exclude_condition_dicts`、`ontology_constraint`、`search_type=qa`、`data_type=text`、`use_synonyms=false` | `{results:[{id,q,a,score,…}]}` |
 | `POST /web_search` | `text`、`index_names`、`client`、`page_num=1`、`page_size=10000`、条件与阈值 | `results`、`total_count`、`current_count` |
 | `POST /insert` | `index_names`；标题、正文、类型、客户、类目、来源、审核及扩展字段；可选 `_id` | 写入，返回 `success`、`message` |
 | `POST /delete` | `index_names`、`id`，可选 `refresh_imm` | 按 ID 删除 |
@@ -42,6 +42,8 @@
 
 `exclude_condition_dicts` 沿用 `condition_dicts` 的精确字段匹配和字段别名。一个对象内的字段须全部命中，多个对象命中任一组即排除，同一字段给多个值时命中任一值即可。省略、`null`、空列表或空对象组都不增加排除条件。仅填写排除条件时，原有默认筛选继续生效。关键词和向量检索都在选取候选时执行排除。
 
+`ontology_constraint` 为可选本体限制检索条件（不传或为 `null` 时查询 DSL 与现行完全一致，不改动 ES mapping 或存量数据）。`mode="phrase_filter"` 时取 `terms` 前 6 项在已有父级字段（默认 `["title","synonyms_title","content"]`）构造 `multi_match(type="phrase", slop=0)` 预过滤；若命中数低于 `min_hits_fallback`（默认 `1`），自动降级为一次不带硬过滤的本体锚定查询（`text` 前置 `name` + 前 2 个去重 `terms`），同时保留 `condition_dicts` 与 `exclude_condition_dicts`。
+
 按文件删除的 `match_mode` 仅接受 `exact` 或 `fuzzy`，默认 exact，不回退到另一模式；默认覆盖 QA 与 segment，审核状态不限制。`sample_size` 为 0–50；先核对预览中的目标、类型及告警，再按明确范围执行真实软删。软删与 ID 硬删除语义不同。
 
 计数的空索引返回 0；不接收通配符、多索引表达式或非法物理名。时间格式为不带时区的 `yyyy-MM-dd HH:mm:ss`，仅同时提供 start/end 时增加闭区间条件，不隐式添加审核或软删筛选。完整字段和异常语义见模型及函数契约。
@@ -67,7 +69,7 @@
 | `POST /upsert_ontology_node` | `node_type`、`data_json`，可选作用域 `(client,product,app)`、`ontology_id`/`ontology_name`、`node_id`/`revision`、`usages`/`scenes`/`parent_node_ids`/`status`/`audit_status` | 单节点新增或更新，校验跨引用、写事务内 BFS 自动重算最短 `hierarchy_level`（顶点=0）并刷新旧表 `dops_ontology` 汇总 |
 | `POST /audit_ontology_nodes` | `items: [{node_id, revision, status?, audit_status?, usages?, scenes?, parent_node_ids?, app?}]`（1–100 条） | 逐条或批量审核/启停/调整用途、场景与父节点，单节点乐观锁零冲突，不改 `content_hash`，同事务重算层级并刷新旧表汇总 |
 | `POST /delete_ontology_node` | `node_id`，可选 `revision`/`app`/`force=false` | 检查同本体内活跃节点依赖后软删节点，同事务重算层级并刷新旧表汇总 |
-| `POST /search_ontology_nodes` | `client/product/app`、可选 `query`/`name`/`usage`/`usages`（多用途 OR）/`scene`/`node_types`/`min_level`/`max_level`/`top_k`（1–1000）/`include_linked=true`/`if_none_match_version` | 沿用 6 层作用域回落读取已过审活跃节点；支持 `bundle_version` 缓存短路、`value_set` 宽枚举防误伤、O(1) 字典拼装 `linked`（含 `term.refers_to` 与显式父节点）并透出 `retrievable`/`hierarchy_level`/`revision`/`content_hash` |
+| `POST /search_ontology_nodes` | `client/product/app`、可选 `query`/`name`/`usage`/`usages`（多用途 OR）/`scene`/`node_types`/`min_level`/`max_level`/`top_k`（1–1000）/`include_linked=true`/`if_none_match_version` | 沿用 6 层作用域回落读取已过审活跃节点；`query` 非空时对问句做 1 次 `AliEmbedding` 向量化并与 `dops_ontology_node.embedding` 持久化向量矩阵（按 `bundle_version` 缓存）做点积，执行「精确别名置顶 + BM25 + 向量」三路 RRF 融合（缺向量或异常自动 fail-open 退回词法）；支持 `bundle_version` 缓存短路、`value_set` 宽枚举防误伤与 O(1) `linked` 拼装 |
 
 当前insert_ontology按单条记录插入，audit_status属于该条请求；可显式指定，省略时为pending（未审核）。
 

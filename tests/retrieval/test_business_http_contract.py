@@ -73,5 +73,5 @@ def test_search_preserves_business_wire_format(monkeypatch):
     assert response.json() == case["response"]
     search.assert_awaited_once_with(
         text="unit query", index_names="test_index", condition_dicts=None, exclude_condition_dicts=None,
-        size=100, search_type="qa", data_type="text", use_synonyms=False,
+        ontology_constraint=None, size=100, search_type="qa", data_type="text", use_synonyms=False,
     )

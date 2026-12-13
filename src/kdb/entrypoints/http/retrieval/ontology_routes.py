@@ -7,6 +7,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from kdb.retrieval.application import runtime as runtime_state
 from kdb.retrieval.ontology import schema
 from kdb.retrieval.ontology.errors import OntologyError, ONTOLOGY_BAD_REQUEST
 from kdb.retrieval.ontology.node_repository import OntologyNodeRepository
@@ -31,12 +32,19 @@ AppQuery = Annotated[Optional[str], Query(max_length=64, pattern=schema.SCOPE_CO
 OntologyIdQuery = Annotated[Optional[str], Query(pattern=r"^[0-9a-f]{32}$")]
 
 
+def _get_embedder():
+    interface = getattr(runtime_state, "SEARCH_DATA_INTERFACE", None)
+    return getattr(interface, "embedding_tools", None) if interface is not None else None
+
+
 def get_service() -> OntologyService:
-    return OntologyService(OntologyRepository())
+    repo = OntologyRepository()
+    return OntologyService(repo, node_repo=OntologyNodeRepository(repo._connector, embedder=_get_embedder()))
 
 
 def get_node_service() -> OntologyNodeService:
-    return OntologyNodeService(OntologyNodeRepository())
+    embedder = _get_embedder()
+    return OntologyNodeService(OntologyNodeRepository(embedder=embedder), embedder=embedder)
 
 
 def list_ontology_nodes(client: ScopeQuery = None, product: ScopeQuery = None, app: AppQuery = None,

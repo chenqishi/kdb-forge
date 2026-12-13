@@ -8,7 +8,8 @@ from .errors import (OntologyError, ONTOLOGY_BAD_REQUEST, ONTOLOGY_DB_UNAVAILABL
                      ONTOLOGY_NOT_FOUND, ONTOLOGY_REVISION_CONFLICT, ONTOLOGY_SCOPE_IMMUTABLE,
                      ONTOLOGY_VALIDATION_FAILED)
 from .nodes import (ManifestData, OntologyNodeRow, ValidatedNode, aggregate_legacy_document,
-                    compute_content_hash, compute_hierarchy_levels, decompose_document,
+                    build_node_embedding_text, compute_content_hash, compute_hierarchy_levels,
+                    decompose_document, embedding_model_id, normalize_and_pack_embedding,
                     referenced_node_keys, validate_single_node)
 from .repository import (TABLE as LEGACY_TABLE, _db_error, _load_json, escape_like, fmt_dt, get_connector)
 from .schema import (BUSINESS_NODE_TYPES, DEFAULT_AUDIT_STATUS, DEFAULT_PAGE_SIZE, DEFAULT_STATUS,
@@ -17,12 +18,21 @@ from .validation import ValidatedDocument, compact_json, nfkc_casefold, validate
 
 logger = logging.getLogger(__name__)
 NODE_TABLE = "`%s`" % NODE_TABLE_NAME
+EMBEDDING_BATCH_SIZE = 10
 NODE_COLUMNS = (
     "`id`, `node_id`, `ontology_id`, `client`, `product`, `app`, `node_type`, `node_key`, "
     "`name`, `alias_name`, `description`, `data_json`, `usages`, `scenes`, `parent_node_ids`, "
-    "`hierarchy_level`, `content_hash`, `status`, `audit_status`, `revision`, "
-    "`create_time`, `update_time`, `del_flag`"
+    "`hierarchy_level`, `content_hash`, `embedding`, `embedding_model`, `embedding_content_hash`, "
+    "`status`, `audit_status`, `revision`, `create_time`, `update_time`, `del_flag`"
 )
+
+
+def _to_bytes(value: Any) -> Optional[bytes]:
+    if value is None:
+        return None
+    if isinstance(value, (bytearray, memoryview)):
+        return bytes(value)
+    return value if isinstance(value, bytes) else None
 
 
 def to_node_row(raw: Dict[str, Any]) -> OntologyNodeRow:
@@ -44,6 +54,9 @@ def to_node_row(raw: Dict[str, Any]) -> OntologyNodeRow:
         parent_node_ids=_load_json(raw.get("parent_node_ids"), []),
         hierarchy_level=int(raw.get("hierarchy_level", 0) or 0),
         content_hash=raw["content_hash"],
+        embedding=_to_bytes(raw.get("embedding")),
+        embedding_model=raw.get("embedding_model") or "",
+        embedding_content_hash=raw.get("embedding_content_hash") or "",
         status=raw["status"],
         audit_status=raw["audit_status"],
         revision=int(raw["revision"]),
@@ -56,8 +69,49 @@ def to_node_row(raw: Dict[str, Any]) -> OntologyNodeRow:
 class OntologyNodeRepository:
     """Owns all writes on dops_ontology_node and materializes dops_ontology in the same transaction."""
 
-    def __init__(self, connector=None):
+    def __init__(self, connector=None, embedder: Any = None):
         self._connector = connector
+        self._embedder = embedder
+
+    def _needs_embedding(self, embedding: Optional[bytes], model: str, emb_hash: str,
+                         content_hash: str, node_type: str) -> bool:
+        if node_type == "manifest" or self._embedder is None:
+            return False
+        return (not embedding) or (emb_hash != content_hash) or (model != embedding_model_id(self._embedder))
+
+    def _compute_embeddings_for_specs(self, specs: Sequence[Dict[str, Any]]) -> Dict[str, Tuple[Optional[bytes], str, str]]:
+        """Compute L2-normalized float32 embeddings in <=10 batches outside DB locks; fail-open to NULL."""
+        if self._embedder is None:
+            return {}
+        todo = [s for s in specs if s.get("node_type") != "manifest"]
+        if not todo:
+            return {}
+        model_id = embedding_model_id(self._embedder)
+        result: Dict[str, Tuple[Optional[bytes], str, str]] = {}
+        for start in range(0, len(todo), EMBEDDING_BATCH_SIZE):
+            chunk = todo[start:start + EMBEDDING_BATCH_SIZE]
+            texts = [
+                build_node_embedding_text(
+                    s["node_type"], s["name"], s.get("alias_name", []),
+                    s.get("description", ""), s.get("data_json", {}),
+                )
+                for s in chunk
+            ]
+            try:
+                raw_vecs = self._embedder.text2embedding(texts[0] if len(texts) == 1 else texts)
+                vec_list = [raw_vecs] if len(texts) == 1 else list(raw_vecs)
+                for spec, vec in zip(chunk, vec_list):
+                    packed = normalize_and_pack_embedding(vec)
+                    if packed is not None:
+                        result[spec["node_key"]] = (packed, model_id, spec["content_hash"])
+                    else:
+                        result[spec["node_key"]] = (None, "", "")
+            except Exception:
+                logger.warning("ontology node embedding batch failed (fail-open to NULL): count=%s",
+                               len(chunk), exc_info=True)
+                for spec in chunk:
+                    result[spec["node_key"]] = (None, "", "")
+        return result
 
     def _run(self, fn, write: bool = False):
         conn = cursor = None
@@ -160,14 +214,16 @@ class OntologyNodeRepository:
                 cursor.execute(
                     "INSERT INTO " + NODE_TABLE + " (`node_id`, `ontology_id`, `client`, `product`, `app`, "
                     "`node_type`, `node_key`, `name`, `alias_name`, `description`, `data_json`, `usages`, "
-                    "`scenes`, `parent_node_ids`, `hierarchy_level`, `content_hash`, `status`, `audit_status`, `del_flag`) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    "`scenes`, `parent_node_ids`, `hierarchy_level`, `content_hash`, `embedding`, "
+                    "`embedding_model`, `embedding_content_hash`, `status`, `audit_status`, `del_flag`) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (node_id, spec["ontology_id"], spec["client"], spec["product"], spec["app"],
                      spec["node_type"], spec["node_key"], spec["name"], compact_json(spec["alias_name"]),
                      spec["description"], compact_json(spec["data_json"]), compact_json(spec["usages"]),
                      compact_json(spec["scenes"]), compact_json(spec.get("parent_node_ids", [])),
-                     int(spec.get("hierarchy_level", 0)), spec["content_hash"], spec["status"], spec["audit_status"],
-                     int(spec.get("del_flag", 0))))
+                     int(spec.get("hierarchy_level", 0)), spec["content_hash"],
+                     spec.get("embedding"), spec.get("embedding_model", ""), spec.get("embedding_content_hash", ""),
+                     spec["status"], spec["audit_status"], int(spec.get("del_flag", 0))))
                 return node_id
             except Exception as exc:
                 if getattr(exc, "errno", None) == 1062 and attempt == 0:
@@ -289,6 +345,11 @@ class OntologyNodeRepository:
     # ------------------------------------------------------------------
     def insert_bundle_document(self, vd: ValidatedDocument, status: str,
                                audit_status: str = DEFAULT_AUDIT_STATUS, app: str = "") -> str:
+        emb_map: Dict[str, Tuple[Optional[bytes], str, str]] = {}
+        if self._embedder is not None:
+            preview = decompose_document(vd.document, "0" * 32, app=app, status=status, audit_status=audit_status)
+            emb_map = self._compute_embeddings_for_specs(preview)
+
         def insert(cursor):
             self._check_bundle_name(cursor, vd.client, vd.product, app, vd.name)
             for attempt in range(2):
@@ -297,6 +358,8 @@ class OntologyNodeRepository:
                     specs = decompose_document(vd.document, ontology_id, app=app,
                                                status=status, audit_status=audit_status)
                     for spec in specs:
+                        if spec["node_key"] in emb_map:
+                            spec["embedding"], spec["embedding_model"], spec["embedding_content_hash"] = emb_map[spec["node_key"]]
                         self._insert_node_row(cursor, spec)
                     self._materialize_legacy_row(cursor, ontology_id)
                     return ontology_id
@@ -310,6 +373,19 @@ class OntologyNodeRepository:
     def replace_bundle_document(self, ontology_id: str, revision: int, vd: ValidatedDocument, status: str,
                                 audit_status: str = DEFAULT_AUDIT_STATUS, app: str = "",
                                 explicit_audit_status: Optional[str] = None) -> int:
+        emb_map: Dict[str, Tuple[Optional[bytes], str, str]] = {}
+        if self._embedder is not None:
+            pre_nodes = self.list_nodes_by_ontology_id(ontology_id, include_deleted=False)
+            pre_by_key = {n.node_key: n for n in pre_nodes}
+            pre_desired = decompose_document(vd.document, ontology_id, app=app, status=status, audit_status=audit_status)
+            to_embed = []
+            for spec in pre_desired:
+                cur = pre_by_key.get(spec["node_key"])
+                if cur is None or self._needs_embedding(cur.embedding, cur.embedding_model, cur.embedding_content_hash,
+                                                        spec["content_hash"], spec["node_type"]):
+                    to_embed.append(spec)
+            emb_map = self._compute_embeddings_for_specs(to_embed)
+
         def replace(cursor):
             cursor.execute("SELECT `ontology_id`, `client`, `product`, `app`, `revision`, `del_flag` FROM " +
                            LEGACY_TABLE + " WHERE `ontology_id` = %s FOR UPDATE", (ontology_id,))
@@ -332,6 +408,8 @@ class OntologyNodeRepository:
             for spec in desired:
                 cur_node = by_key.get(spec["node_key"])
                 if cur_node is None:
+                    if spec["node_key"] in emb_map:
+                        spec["embedding"], spec["embedding_model"], spec["embedding_content_hash"] = emb_map[spec["node_key"]]
                     self._insert_node_row(cursor, spec)
                     continue
                 if spec["node_type"] == "manifest":
@@ -345,19 +423,35 @@ class OntologyNodeRepository:
                 elif cur_node.content_hash == spec["content_hash"]:
                     # Preserve per-node audit_status/usages/scenes when content did not change.
                     next_audit = explicit_audit_status if explicit_audit_status is not None else cur_node.audit_status
+                    emb_tuple = emb_map.get(spec["node_key"])
                     if cur_node.status != status or cur_node.audit_status != next_audit:
+                        if emb_tuple is not None and emb_tuple[0] is not None:
+                            cursor.execute(
+                                "UPDATE " + NODE_TABLE + " SET `status` = %s, `audit_status` = %s, "
+                                "`embedding` = %s, `embedding_model` = %s, `embedding_content_hash` = %s, "
+                                "`revision` = `revision` + 1, `update_time` = CURRENT_TIMESTAMP(3) WHERE `node_id` = %s",
+                                (status, next_audit, emb_tuple[0], emb_tuple[1], emb_tuple[2], cur_node.node_id))
+                        else:
+                            cursor.execute(
+                                "UPDATE " + NODE_TABLE + " SET `status` = %s, `audit_status` = %s, "
+                                "`revision` = `revision` + 1, `update_time` = CURRENT_TIMESTAMP(3) WHERE `node_id` = %s",
+                                (status, next_audit, cur_node.node_id))
+                    elif emb_tuple is not None and emb_tuple[0] is not None:
                         cursor.execute(
-                            "UPDATE " + NODE_TABLE + " SET `status` = %s, `audit_status` = %s, "
-                            "`revision` = `revision` + 1, `update_time` = CURRENT_TIMESTAMP(3) WHERE `node_id` = %s",
-                            (status, next_audit, cur_node.node_id))
+                            "UPDATE " + NODE_TABLE + " SET `embedding` = %s, `embedding_model` = %s, "
+                            "`embedding_content_hash` = %s WHERE `node_id` = %s",
+                            (emb_tuple[0], emb_tuple[1], emb_tuple[2], cur_node.node_id))
                 else:
                     next_audit = explicit_audit_status if explicit_audit_status is not None else audit_status
+                    emb_blob, emb_model, emb_hash = emb_map.get(spec["node_key"], (None, "", ""))
                     cursor.execute(
                         "UPDATE " + NODE_TABLE + " SET `name` = %s, `alias_name` = %s, `description` = %s, "
-                        "`data_json` = %s, `content_hash` = %s, `status` = %s, `audit_status` = %s, "
+                        "`data_json` = %s, `content_hash` = %s, `embedding` = %s, `embedding_model` = %s, "
+                        "`embedding_content_hash` = %s, `status` = %s, `audit_status` = %s, "
                         "`revision` = `revision` + 1, `update_time` = CURRENT_TIMESTAMP(3) WHERE `node_id` = %s",
                         (spec["name"], compact_json(spec["alias_name"]), spec["description"],
-                         compact_json(spec["data_json"]), spec["content_hash"], status, next_audit, cur_node.node_id))
+                         compact_json(spec["data_json"]), spec["content_hash"],
+                         emb_blob, emb_model, emb_hash, status, next_audit, cur_node.node_id))
             return self._materialize_legacy_row(cursor, ontology_id, expected_legacy_revision=revision)
         return self._tx(replace)
 
@@ -553,6 +647,28 @@ class OntologyNodeRepository:
                     ontology_id: Optional[str] = None, node_id: Optional[str] = None,
                     revision: Optional[int] = None, status: Optional[str] = None,
                     audit_status: Optional[str] = None, ontology_name: Optional[str] = None) -> Tuple[str, str]:
+        pre_emb: Optional[Tuple[Optional[bytes], str, str]] = None
+        if self._embedder is not None and validated.node_type != "manifest":
+            need_compute = True
+            if node_id is not None:
+                pre_existing = self.select_node_by_id(node_id)
+                if pre_existing is not None and not pre_existing.del_flag:
+                    need_compute = self._needs_embedding(
+                        pre_existing.embedding, pre_existing.embedding_model,
+                        pre_existing.embedding_content_hash, validated.content_hash, validated.node_type,
+                    )
+            if need_compute:
+                emb_map = self._compute_embeddings_for_specs([{
+                    "node_key": validated.node_key,
+                    "node_type": validated.node_type,
+                    "name": validated.name,
+                    "alias_name": validated.alias_name,
+                    "description": validated.description,
+                    "data_json": validated.data_json,
+                    "content_hash": validated.content_hash,
+                }])
+                pre_emb = emb_map.get(validated.node_key, (None, "", ""))
+
         def upsert(cursor):
             if node_id is not None:
                 cursor.execute("SELECT " + NODE_COLUMNS + " FROM " + NODE_TABLE +
@@ -595,15 +711,25 @@ class OntologyNodeRepository:
                     next_audit = DEFAULT_AUDIT_STATUS
                 else:
                     next_audit = existing.audit_status
+                if content_changed:
+                    next_emb, next_emb_model, next_emb_hash = pre_emb if pre_emb is not None else (None, "", "")
+                elif pre_emb is not None and pre_emb[0] is not None:
+                    next_emb, next_emb_model, next_emb_hash = pre_emb
+                else:
+                    next_emb, next_emb_model, next_emb_hash = (
+                        existing.embedding, existing.embedding_model, existing.embedding_content_hash,
+                    )
                 cursor.execute(
                     "UPDATE " + NODE_TABLE + " SET `node_key` = %s, `name` = %s, `alias_name` = %s, "
                     "`description` = %s, `data_json` = %s, `usages` = %s, `scenes` = %s, `parent_node_ids` = %s, "
-                    "`content_hash` = %s, `status` = %s, `audit_status` = %s, `revision` = `revision` + 1, "
+                    "`content_hash` = %s, `embedding` = %s, `embedding_model` = %s, `embedding_content_hash` = %s, "
+                    "`status` = %s, `audit_status` = %s, `revision` = `revision` + 1, "
                     "`update_time` = CURRENT_TIMESTAMP(3) WHERE `node_id` = %s AND `del_flag` = 0",
                     (validated.node_key, validated.name, compact_json(validated.alias_name),
                      validated.description, compact_json(validated.data_json), compact_json(validated.usages),
                      compact_json(validated.scenes), compact_json(validated.parent_node_ids),
-                     validated.content_hash, next_status, next_audit, node_id))
+                     validated.content_hash, next_emb, next_emb_model, next_emb_hash,
+                     next_status, next_audit, node_id))
                 self._materialize_legacy_row(cursor, oid)
                 return node_id, oid
 
@@ -650,6 +776,7 @@ class OntologyNodeRepository:
                 raise OntologyError(ONTOLOGY_VALIDATION_FAILED, 422, "显式父节点不存在于当前本体",
                                     [{"path": "parent_node_ids", "reason": "unresolved_reference",
                                       "message": "无效父节点：" + ",".join(missing_parents)}])
+            emb_blob, emb_model, emb_hash = pre_emb if pre_emb is not None else (None, "", "")
             created_id = self._insert_node_row(cursor, {
                 "ontology_id": oid, "client": client, "product": product, "app": app,
                 "node_type": validated.node_type, "node_key": validated.node_key, "name": validated.name,
@@ -657,6 +784,7 @@ class OntologyNodeRepository:
                 "data_json": validated.data_json, "usages": validated.usages,
                 "scenes": validated.scenes, "parent_node_ids": validated.parent_node_ids,
                 "content_hash": validated.content_hash,
+                "embedding": emb_blob, "embedding_model": emb_model, "embedding_content_hash": emb_hash,
                 "status": target_status, "audit_status": target_audit,
             })
             self._materialize_legacy_row(cursor, oid)
@@ -821,3 +949,73 @@ class OntologyNodeRepository:
                 per_bundle.append({"ontology_id": oid, "nodes": len(nodes), "updated": changed, "level_dist": dist})
             return {"bundles": len(oids), "updated_nodes": updated_total, "details": per_bundle}
         return self._tx(work)
+
+    def backfill_embeddings(self, batch_size: int = EMBEDDING_BATCH_SIZE,
+                            dry_run: bool = False, force: bool = False) -> Dict[str, Any]:
+        """Offline backfill of persisted L2-normalized float32 embeddings in <=10 batches."""
+        if self._embedder is None:
+            raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "未配置 embedding 模型，无法回填节点向量")
+        chunk_size = min(max(1, int(batch_size)), EMBEDDING_BATCH_SIZE)
+        model_id = embedding_model_id(self._embedder)
+        rows = [
+            to_node_row(r)
+            for r in self._read(
+                "SELECT " + NODE_COLUMNS + " FROM " + NODE_TABLE +
+                " WHERE `del_flag` = 0 AND `node_type` <> 'manifest' ORDER BY `id` ASC",
+                (),
+            )
+        ]
+        pending = [
+            row for row in rows
+            if force or self._needs_embedding(row.embedding, row.embedding_model,
+                                              row.embedding_content_hash, row.content_hash, row.node_type)
+        ]
+        summary: Dict[str, Any] = {
+            "model": model_id,
+            "batch_size": chunk_size,
+            "total_active_nodes": len(rows),
+            "pending_nodes": len(pending),
+            "skipped_up_to_date": len(rows) - len(pending),
+            "updated_nodes": 0,
+            "failed_nodes": 0,
+            "failed_node_ids": [],
+            "dry_run": bool(dry_run),
+        }
+        if dry_run or not pending:
+            return summary
+        for start in range(0, len(pending), chunk_size):
+            chunk = pending[start:start + chunk_size]
+            texts = [
+                build_node_embedding_text(n.node_type, n.name, n.alias_name, n.description, n.data_json)
+                for n in chunk
+            ]
+            try:
+                raw_vecs = self._embedder.text2embedding(texts[0] if len(texts) == 1 else texts)
+                vec_list = [raw_vecs] if len(texts) == 1 else list(raw_vecs)
+            except Exception:
+                logger.warning("backfill_embeddings batch failed: size=%s", len(chunk), exc_info=True)
+                summary["failed_nodes"] += len(chunk)
+                summary["failed_node_ids"].extend(n.node_id for n in chunk)
+                continue
+            updates: List[Tuple[bytes, str, str, str]] = []
+            for node, vec in zip(chunk, vec_list):
+                packed = normalize_and_pack_embedding(vec)
+                if packed is None:
+                    summary["failed_nodes"] += 1
+                    summary["failed_node_ids"].append(node.node_id)
+                else:
+                    updates.append((packed, model_id, node.content_hash, node.node_id))
+            if not updates:
+                continue
+
+            def write_batch(cursor, batch=updates):
+                for packed, mid, chash, nid in batch:
+                    cursor.execute(
+                        "UPDATE " + NODE_TABLE + " SET `embedding` = %s, `embedding_model` = %s, "
+                        "`embedding_content_hash` = %s WHERE `node_id` = %s AND `del_flag` = 0",
+                        (packed, mid, chash, nid),
+                    )
+                return len(batch)
+
+            summary["updated_nodes"] += self._tx(write_batch)
+        return summary

@@ -1,5 +1,5 @@
 """Pure ontology-node decomposition, validation, legacy aggregation, and lexical search."""
-from collections import deque
+from collections import OrderedDict, deque
 from copy import deepcopy
 from dataclasses import dataclass, field
 import hashlib
@@ -7,6 +7,8 @@ import json
 import math
 import re
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
+
+import numpy as np
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -94,6 +96,9 @@ class OntologyNodeRow:
     id: int = 0
     parent_node_ids: List[str] = field(default_factory=list)
     hierarchy_level: int = 0
+    embedding: Optional[bytes] = None
+    embedding_model: str = ""
+    embedding_content_hash: str = ""
 
 
 @dataclass(frozen=True)
@@ -776,6 +781,104 @@ def _linked_from_index(node: OntologyNodeRow, index: Dict[str, Any]) -> List[Dic
 
 def _build_linked_summary(node: OntologyNodeRow, all_nodes: Sequence[OntologyNodeRow]) -> List[Dict[str, str]]:
     return _linked_from_index(node, _build_linked_index(all_nodes))
+
+
+def embedding_model_id(embedder: Any) -> str:
+    model = str(getattr(embedder, "model", "text-embedding-v3") or "text-embedding-v3").strip()
+    dim = int(getattr(embedder, "dimension", 1024) or 1024)
+    return "%s:%s" % (model, dim)
+
+
+def build_node_embedding_text(node_type: str, name: str, alias_name: Sequence[str],
+                              description: str, data_json: Dict[str, Any]) -> str:
+    """Build concise canonical text used to embed a business ontology node."""
+    stub = OntologyNodeRow(
+        node_id="", ontology_id="", client="", product="", app="",
+        node_type=node_type, node_key="", name=name, alias_name=list(alias_name or []),
+        description=description or "", data_json=data_json or {},
+        usages=[], scenes=[], content_hash="", status="active", audit_status="approved",
+        revision=1, create_time="", update_time="",
+    )
+    aliases, _ = _node_aliases(stub)
+    definition = build_node_definition(stub)
+    parts = [p for p in (" / ".join(aliases), definition) if p]
+    return " | ".join(parts)[:2000]
+
+
+def normalize_embedding_vector(vector: Any) -> Optional[np.ndarray]:
+    if vector is None:
+        return None
+    arr = np.asarray(vector, dtype=np.float32).reshape(-1)
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        return None
+    norm = float(np.linalg.norm(arr))
+    if norm <= 0.0:
+        return None
+    return (arr / norm).astype(np.float32, copy=False)
+
+
+def normalize_and_pack_embedding(vector: Any) -> Optional[bytes]:
+    unit = normalize_embedding_vector(vector)
+    return unit.tobytes() if unit is not None else None
+
+
+def unpack_embedding(blob: Optional[bytes], expected_dim: Optional[int] = None) -> Optional[np.ndarray]:
+    if not blob:
+        return None
+    raw = bytes(blob) if isinstance(blob, (bytearray, memoryview)) else blob
+    if not isinstance(raw, bytes) or len(raw) == 0 or len(raw) % 4 != 0:
+        return None
+    arr = np.frombuffer(raw, dtype=np.float32)
+    if expected_dim is not None and arr.size != expected_dim:
+        return None
+    return arr
+
+
+def compute_vector_scores(
+    query_vec: np.ndarray,
+    candidates: Sequence[OntologyNodeRow],
+    all_scope_nodes: Optional[Sequence[OntologyNodeRow]] = None,
+    bundle_version: Optional[str] = None,
+    model_id: Optional[str] = None,
+    cache: Optional[OrderedDict] = None,
+    cache_max_entries: int = 32,
+) -> Dict[str, float]:
+    """Compute cosine similarity against persisted unit float32 node embeddings with optional bundle_version cache."""
+    if query_vec is None or query_vec.size == 0 or not candidates:
+        return {}
+    dim = int(query_vec.size)
+    cache_key = (bundle_version, model_id or "", dim) if bundle_version else None
+    entry = None
+    if cache is not None and cache_key is not None and cache_key in cache:
+        cache.move_to_end(cache_key)
+        entry = cache[cache_key]
+    if entry is None:
+        source_nodes = all_scope_nodes if all_scope_nodes is not None else candidates
+        node_ids: List[str] = []
+        vecs: List[np.ndarray] = []
+        for node in source_nodes:
+            if model_id and node.embedding_model and node.embedding_model != model_id:
+                continue
+            arr = unpack_embedding(node.embedding, expected_dim=dim)
+            if arr is not None:
+                node_ids.append(node.node_id)
+                vecs.append(arr)
+        matrix = np.vstack(vecs) if vecs else None
+        index_map = {nid: idx for idx, nid in enumerate(node_ids)}
+        entry = (node_ids, index_map, matrix)
+        if cache is not None and cache_key is not None:
+            cache[cache_key] = entry
+            while len(cache) > cache_max_entries:
+                cache.popitem(last=False)
+    _, index_map, matrix = entry
+    if matrix is None:
+        return {}
+    cand_ids = [n.node_id for n in candidates if n.node_id in index_map]
+    if not cand_ids:
+        return {}
+    rows = [index_map[nid] for nid in cand_ids]
+    scores = matrix[rows] @ query_vec
+    return {nid: float(score) for nid, score in zip(cand_ids, scores)}
 
 
 def rank_nodes_for_query(

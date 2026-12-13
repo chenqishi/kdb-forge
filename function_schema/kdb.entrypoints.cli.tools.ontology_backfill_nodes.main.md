@@ -2,11 +2,11 @@
 
 ## Signature
 
-`main(argv=None, repo=None) -> int`
+`main(argv=None, repo=None, embedder=None) -> int`
 
 ## Inputs
 
-- CLI 参数：`--dry-run`、`--include-deleted`、`--mysql-config <path>`；可选注入 `repo`。
+- CLI 参数：`--dry-run`、`--include-deleted`、`--mysql-config <path>`、`--backfill-embeddings`、`--embedding-config <path>`、`--batch-size <= 10`、`--force`；可选注入 `repo`/`embedder`。
 
 ## Outputs
 

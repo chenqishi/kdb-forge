@@ -2,11 +2,11 @@
 
 ## Signature
 
-`OntologyNodeService(repo: OntologyNodeRepository)`：
+`OntologyNodeService(repo: OntologyNodeRepository, embedder=None, vector_cache=None)`：
 - `get_node(node_id, include_deleted=False, audit_status="approved", app=None)`
-- `list_nodes(client=None, product=None, app=None, ontology_id=None, node_type=None, status=None, audit_status="approved", usage=None, scene=None, q=None, include_deleted=False, page=1, page_size=100)`
+- `list_nodes(client=None, product=None, app=None, ontology_id=None, node_type=None, status=None, audit_status="approved", usage=None, scene=None, q=None, min_level=None, max_level=None, include_deleted=False, page=1, page_size=100)`
 - `upsert_node(body)` / `audit_nodes(body)` / `delete_node(node_id, revision=None, app=None, force=False)`
-- `search_nodes(client="", product="", app="", query="", name=None, usage="retrieval", scene=None, node_types=None, top_k=40, include_linked=True)`
+- `search_nodes(client="", product="", app="", query="", name=None, usage="retrieval", usages=None, scene=None, node_types=None, min_level=None, max_level=None, top_k=40, include_linked=True, if_none_match_version=None)`（`query` 非空且存在持久化节点向量时对问句做 1 次向量化，按 `bundle_version` 缓存矩阵点积并接入三路 RRF；异常自动 fail-open 退回词法）
 
 ## Inputs
 

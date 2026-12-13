@@ -1212,6 +1212,17 @@
               "title": "Exclude Condition Dicts",
               "description": "排除命中任一条件组的文档。组内字段同时匹配，字段值列表匹配其中任一值。"
             },
+            "ontology_constraint": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OntologyConstraint"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "可选本体限制检索条件；默认不传，不传时查询DSL与现行完全一致。"
+            },
             "search_type": {
               "type": "string",
               "title": "Search Type",
@@ -1608,6 +1619,7 @@
           "index_names": null,
           "condition_dicts": null,
           "exclude_condition_dicts": null,
+          "ontology_constraint": null,
           "search_type": "qa",
           "data_type": "text",
           "use_synonyms": false

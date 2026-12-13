@@ -424,10 +424,59 @@ class EsSearchInterfaceES8(EngineMaintenanceMixin):
             clauses.append({"term": {"del_flag": 0}})
         return clauses
 
+    _ONTOLOGY_PHRASE_FIELDS = ("title", "synonyms_title", "content")
+    _ONTOLOGY_PHRASE_MAX_TERMS = 6
+
+    @classmethod
+    def _ontology_phrase_clause(cls, constraint: Any) -> Optional[Dict[str, Any]]:
+        """构造查询态本体短语过滤子句，仅作用于已有父级文本字段，不改动 ES mapping。"""
+        if not isinstance(constraint, Mapping):
+            return None
+        if constraint.get("mode", "phrase_filter") != "phrase_filter":
+            return None
+        raw_terms = constraint.get("terms") or []
+        terms: List[str] = []
+        seen = set()
+        for raw in raw_terms:
+            if not isinstance(raw, str):
+                continue
+            cleaned = raw.strip()
+            key = cleaned.casefold()
+            if cleaned and key not in seen:
+                seen.add(key)
+                terms.append(cleaned)
+                if len(terms) >= cls._ONTOLOGY_PHRASE_MAX_TERMS:
+                    break
+        if not terms:
+            fallback_name = str(constraint.get("name") or "").strip()
+            if fallback_name:
+                terms.append(fallback_name)
+        if not terms:
+            return None
+        raw_fields = constraint.get("fields") or cls._ONTOLOGY_PHRASE_FIELDS
+        fields: List[str] = []
+        for field in raw_fields:
+            if field in cls._ONTOLOGY_PHRASE_FIELDS and field not in fields:
+                fields.append(field)
+        if not fields:
+            fields = list(cls._ONTOLOGY_PHRASE_FIELDS)
+        return {
+            "bool": {
+                "should": [
+                    {"multi_match": {"query": term, "fields": fields, "type": "phrase", "slop": 0}}
+                    for term in terms
+                ],
+                "minimum_should_match": 1,
+            }
+        }
+
     @classmethod
     def _filter_query(cls, query: Mapping[str, Any], include_default_del_flag: bool = True) -> Dict[str, Any]:
         """返回可作为 bool.must 使用的 filter query。"""
         required = cls._filter_clauses(query, include_default_del_flag=include_default_del_flag)
+        phrase_clause = cls._ontology_phrase_clause(query.get("ontology_constraint"))
+        if phrase_clause:
+            required.append(phrase_clause)
         filters = {"must": required} if required else {}
         excluded, _ = cls._attribute_clauses(query.get("exclude_condition_dicts"))
         if excluded:

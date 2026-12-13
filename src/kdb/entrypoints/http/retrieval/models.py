@@ -7,10 +7,24 @@ from pydantic import model_validator
 from typing import Any
 from typing import Dict
 from typing import List
+from typing import Literal
 from typing import Optional
 from typing import Union
 import copy
 import re
+
+class OntologyConstraint(BaseModel):
+    node_id: Optional[str] = Field(None, description="可选本体节点ID，仅用于追踪日志")
+    name: str = Field(..., min_length=1, description="本体节点主名称")
+    terms: List[str] = Field(default_factory=list, description="用于短语过滤的本体名称及别名，最多生效前6个")
+    mode: Literal["phrase_filter"] = Field("phrase_filter", description="限制模式，当前支持 phrase_filter")
+    fields: List[Literal["title", "synonyms_title", "content"]] = Field(
+        default_factory=lambda: ["title", "synonyms_title", "content"],
+        min_length=1,
+        description="短语过滤作用的已有父级文档字段",
+    )
+    min_hits_fallback: int = Field(1, ge=0, description="短语硬过滤命中条数低于该阈值时自动降级为本体锚定查询；0表示不降级")
+
 
 class SearchRequest(BaseModel):
     text: str
@@ -24,6 +38,9 @@ class SearchRequest(BaseModel):
     condition_dicts: List[Dict[str, Any]] = None
     exclude_condition_dicts: Optional[List[Dict[str, Any]]] = Field(
         None, description="排除命中任一条件组的文档。组内字段同时匹配，字段值列表匹配其中任一值。"
+    )
+    ontology_constraint: Optional[OntologyConstraint] = Field(
+        None, description="可选本体限制检索条件；默认不传，不传时查询DSL与现行完全一致。"
     )
     search_type: str = 'qa'
     data_type: str = 'text'
