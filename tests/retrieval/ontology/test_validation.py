@@ -136,16 +136,18 @@ def test_scope_is_not_silently_lowercased_and_types_are_strict(doc):
 
 
 def test_size_checks_warning_and_free_dict_caps(doc, caplog):
-    oversized = dict(doc, extensions={"text": "中" * 400000})
+    from kdb.retrieval.ontology.schema import MAX_DOCUMENT_BYTES, WARN_DOCUMENT_BYTES
+    oversized = dict(doc, extensions={"text": "中" * 3_600_000})
     with pytest.raises(OntologyError) as caught:
         validate_document(oversized)
     assert caught.value.http_status == 413
-    assert caught.value.details[0]["actual_bytes"] > 1048576
-    doc["object_types"][0]["attributes"] = [{"name": "消息ID" if i == 0 else "字段%s" % i,
-        "description": "中" * 500, "data_type": "string"} for i in range(200)]
+    assert caught.value.details[0]["actual_bytes"] > MAX_DOCUMENT_BYTES
+    doc["terms"] = [{"name": "术语%s" % i, "description": "中" * 600} for i in range(1200)]
     vd = validate_document(doc)
-    assert 300000 < vd.document_bytes < 1048576
+    assert WARN_DOCUMENT_BYTES < vd.document_bytes < MAX_DOCUMENT_BYTES
+    assert len(vd.document["terms"]) == 1200
     assert "bytes=" in caplog.text
+    doc["terms"] = []
     doc["llm_hints"] = {"text": "x" * 65536}
     assert_issue(doc, "too_long", "llm_hints")
 

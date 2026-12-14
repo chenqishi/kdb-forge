@@ -10,7 +10,7 @@
 
 ## Outputs
 
-Pydantic v2 strict/extra=forbid模型，描述文档或HTTP请求/响应的字段、默认值、长度、类型和Literal枚举；不执行IO。文档的跨节点唯一性/引用校验交validation；HTTP请求错误交专属400处理器。
+Pydantic v2 strict/extra=forbid模型，描述文档或HTTP请求/响应的字段、默认值、长度、类型和Literal枚举；不执行IO。导出集合上限常量（object_types=2000、attributes_per_object=500、relations=5000、value_sets=2000、values_per_set=500、rules=2000、terms=10000、alias_per_node=50）。文档的跨节点唯一性/引用校验交validation；HTTP请求错误交专属400处理器。
 
 ## SQL
 

@@ -899,3 +899,25 @@ def test_node_repository_embedding_persistence_skip_failopen_and_backfill_cli(ca
     payload2 = json.loads(capsys.readouterr().out)
     assert payload2["pending_nodes"] == 0 and payload2["updated_nodes"] == 0
     assert cli_batch_sizes == [10]
+
+
+def test_lifted_limits_support_over_500_terms_and_large_search_top_k():
+    store = ConvergedMemoryStore()
+    svc = OntologyNodeService(store)
+    obj = svc.upsert_node({
+        "node_type": "object_type", "client": "wayfair", "ontology_name": "Wayfair",
+        "audit_status": "approved",
+        "data_json": {"name": "Order", "identity": ["order_id"],
+                      "attributes": [{"name": "order_id", "data_type": "string"}]},
+    })["node"]
+    oid = obj["ontology_id"]
+    for i in range(520):
+        svc.upsert_node({
+            "node_type": "term", "client": "wayfair", "ontology_id": oid, "audit_status": "approved",
+            "data_json": {"name": f"Term{i}", "description": f"业务概念说明 {i}", "refers_to": "Order"},
+        })
+    legacy = store.legacy[oid]
+    assert len(legacy.data_json["terms"]) == 520
+    res = svc.search_nodes(client="wayfair", query="", usages=["retrieval"], top_k=2000)
+    assert res["total_candidates"] == 521
+    assert len(res["items"]) == 521

@@ -3,7 +3,8 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from kdb.retrieval.ontology.schema import DEFAULT_AUDIT_STATUS, DEFAULT_STATUS, SCOPE_CODE_PATTERN
+from kdb.retrieval.ontology.schema import (DEFAULT_AUDIT_STATUS, DEFAULT_STATUS, MAX_SEARCH_TOP_K,
+                                           SCOPE_CODE_PATTERN)
 
 ScopeCode = Annotated[str, Field(max_length=64, pattern=SCOPE_CODE_PATTERN)]
 Revision = Annotated[int, Field(strict=True, ge=1)]
@@ -246,7 +247,7 @@ class SearchOntologyNodesRequest(_Request):
     node_types: Optional[List[BusinessNodeType]] = Field(default=None, description="限定业务节点类型")
     min_level: Optional[int] = Field(default=None, strict=True, ge=0, le=100, description="最小图层级（顶点为0）")
     max_level: Optional[int] = Field(default=None, strict=True, ge=0, le=100, description="最大图层级（顶点为0）")
-    top_k: int = Field(default=40, strict=True, ge=1, le=1000)
+    top_k: int = Field(default=40, strict=True, ge=1, le=MAX_SEARCH_TOP_K)
     include_linked: bool = True
     if_none_match_version: Optional[str] = Field(default=None, max_length=128, description="客户端缓存版本号；命中时返回 not_modified=true")
 

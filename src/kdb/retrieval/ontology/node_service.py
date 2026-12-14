@@ -9,8 +9,8 @@ from .node_repository import OntologyNodeRepository
 from .nodes import (OntologyNodeRow, compute_vector_scores, embedding_model_id,
                     normalize_embedding_vector, normalize_parent_node_ids, normalize_scenes,
                     normalize_usages, rank_nodes_for_query, validate_single_node)
-from .schema import (BUSINESS_NODE_TYPES, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, NODE_TYPES,
-                     SCOPE_CODE_PATTERN, USAGE_VALUES)
+from .schema import (BUSINESS_NODE_TYPES, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_TOP_K,
+                     NODE_TYPES, SCOPE_CODE_PATTERN, USAGE_VALUES)
 from .service import _app, _require_client_for_app, _status, _value, describe_scope
 
 logger = logging.getLogger(__name__)
@@ -205,8 +205,8 @@ class OntologyNodeService:
         if min_level is not None and max_level is not None and min_level > max_level:
             raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "min_level 不能大于 max_level",
                                 [{"path": "body.min_level", "reason": "invalid_range", "message": "层级范围非法"}])
-        if type(top_k) is not int or not 1 <= top_k <= 1000:
-            raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "top_k 必须为 1 至 1000 的整数",
+        if type(top_k) is not int or not 1 <= top_k <= MAX_SEARCH_TOP_K:
+            raise OntologyError(ONTOLOGY_BAD_REQUEST, 400, "top_k 必须为 1 至 %s 的整数" % MAX_SEARCH_TOP_K,
                                 [{"path": "body.top_k", "reason": "invalid_pagination", "message": "top_k 越界"}])
         found = self.repo.select_scope_nodes(
             client=norm_client, product=norm_product, app=norm_app, name=name or None,

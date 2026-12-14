@@ -14,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .errors import (OntologyError, ONTOLOGY_BAD_REQUEST, ONTOLOGY_RESERVED_FIELD,
                      ONTOLOGY_VALIDATION_FAILED)
-from .models import (AliasList, ExampleList, ObjectType, Relation, Rule, Term, ValueSet)
+from .models import (AliasList, ExampleList, MAX_ALIASES_PER_NODE, ObjectType, Relation, Rule,
+                     Term, ValueSet)
 from .schema import (BUSINESS_NODE_TYPES, DEFAULT_USAGES_BY_NODE_TYPE, MANIFEST_NODE_KEY,
                      NODE_TYPES, SCHEMA_VERSION, USAGE_VALUES)
 from .validation import (ValidationIssue, _combinations, _fail, _reserved, _strip, _unique,
@@ -50,7 +51,7 @@ class ManifestData(BaseModel):
 
     schema_version: Literal["1.0"] = SCHEMA_VERSION
     name: str = Field(min_length=1, max_length=255)
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=2048)
     client: str = Field(default="", max_length=64, pattern=r"^([a-z0-9][a-z0-9_.-]{0,63})?$")
     product: str = Field(default="", max_length=64, pattern=r"^([a-z0-9][a-z0-9_.-]{0,63})?$")

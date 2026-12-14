@@ -69,7 +69,7 @@
 | `POST /upsert_ontology_node` | `node_type`、`data_json`，可选作用域 `(client,product,app)`、`ontology_id`/`ontology_name`、`node_id`/`revision`、`usages`/`scenes`/`parent_node_ids`/`status`/`audit_status` | 单节点新增或更新，校验跨引用、写事务内 BFS 自动重算最短 `hierarchy_level`（顶点=0）并刷新旧表 `dops_ontology` 汇总 |
 | `POST /audit_ontology_nodes` | `items: [{node_id, revision, status?, audit_status?, usages?, scenes?, parent_node_ids?, app?}]`（1–100 条） | 逐条或批量审核/启停/调整用途、场景与父节点，单节点乐观锁零冲突，不改 `content_hash`，同事务重算层级并刷新旧表汇总 |
 | `POST /delete_ontology_node` | `node_id`，可选 `revision`/`app`/`force=false` | 检查同本体内活跃节点依赖后软删节点，同事务重算层级并刷新旧表汇总 |
-| `POST /search_ontology_nodes` | `client/product/app`、可选 `query`/`name`/`usage`/`usages`（多用途 OR）/`scene`/`node_types`/`min_level`/`max_level`/`top_k`（1–1000）/`include_linked=true`/`if_none_match_version` | 沿用 6 层作用域回落读取已过审活跃节点；`query` 非空时对问句做 1 次 `AliEmbedding` 向量化并与 `dops_ontology_node.embedding` 持久化向量矩阵（按 `bundle_version` 缓存）做点积，执行「精确别名置顶 + BM25 + 向量」三路 RRF 融合（缺向量或异常自动 fail-open 退回词法）；支持 `bundle_version` 缓存短路、`value_set` 宽枚举防误伤与 O(1) `linked` 拼装 |
+| `POST /search_ontology_nodes` | `client/product/app`、可选 `query`/`name`/`usage`/`usages`（多用途 OR）/`scene`/`node_types`/`min_level`/`max_level`/`top_k`（1–10000）/`include_linked=true`/`if_none_match_version` | 沿用 6 层作用域回落读取已过审活跃节点；`query` 非空时对问句做 1 次 `AliEmbedding` 向量化并与 `dops_ontology_node.embedding` 持久化向量矩阵（按 `bundle_version` 缓存）做点积，执行「精确别名置顶 + BM25 + 向量」三路 RRF 融合（缺向量或异常自动 fail-open 退回词法）；支持 `bundle_version` 缓存短路、`value_set` 宽枚举防误伤与 O(1) `linked` 拼装 |
 
 当前insert_ontology按单条记录插入，audit_status属于该条请求；可显式指定，省略时为pending（未审核）。
 
@@ -83,7 +83,7 @@
 
 成功沿用 `{success:true,message:"",…}`；失败固定 `{success:false,code,message,details:[]}`，不加 `data` 包装。错误码：400 `ONTOLOGY_BAD_REQUEST`；404 `ONTOLOGY_NOT_FOUND`；409 `ONTOLOGY_NAME_CONFLICT/ONTOLOGY_REVISION_CONFLICT/ONTOLOGY_SCOPE_IMMUTABLE`；413 `ONTOLOGY_PAYLOAD_TOO_LARGE`；422 `ONTOLOGY_VALIDATION_FAILED/ONTOLOGY_RESERVED_FIELD/ONTOLOGY_SCHEMA_VERSION_UNSUPPORTED`；503 `ONTOLOGY_DB_UNAVAILABLE`；500 `ONTOLOGY_INTERNAL_ERROR`。数据库错误不会伪装成无匹配。错误处理器按匹配路由的 ontology tag 生效，支持代理 root_path，其他路由继续使用原处理器。
 
-所有字符串值去首尾空白；client/product 必须原本就是小写，禁止静默 lower。类、属性、关系、枚举、枚举值、规则和术语名禁止点号与 ASCII 控制字符。节点名、别名与引用按 NFKC+casefold 比较，存储保留规范化后的原始拼写；引用不重写。条件必填和引用错误都有 JSON 路径，最多 50 条。行控制字段禁止出现在文档任何层，`extensions` 子树例外。文档硬上限 1MB，200KB 起记录 warning；根 llm_hints/extensions 各 64KB，节点 llm_hints 16KB。
+所有字符串值去首尾空白；client/product 必须原本就是小写，禁止静默 lower。类、属性、关系、枚举、枚举值、规则和术语名禁止点号与 ASCII 控制字符。节点名、别名与引用按 NFKC+casefold 比较，存储保留规范化后的原始拼写；引用不重写。条件必填和引用错误都有 JSON 路径，最多 50 条。行控制字段禁止出现在文档任何层，`extensions` 子树例外。文档硬上限 10MB，2MB 起记录 warning（集合上限：object_types 2000、relations 5000、value_sets 2000、rules 2000、terms 10000、alias_name 50）；根 llm_hints/extensions 各 64KB，节点 llm_hints 16KB。
 
 外部可用 [JSON Schema](../src/kdb/retrieval/ontology/ontology.schema.json) 校验单节点结构，过 schema 不等于能入库：跨节点唯一性、引用、保留键、组合约束由服务端校验。三层完整种子在 [resources/ontology](../resources/ontology/)；导入请求需包装为 `{"data_json":文档,"status":"active","audit_status":"pending"}`。
 

@@ -53,7 +53,7 @@ jq -e '.success == true' "$D/retail.json.resp"
 jq '.ontology | {ontology_id,revision}' "$D/retail.json.resp" > "$D/retail.delete.json"
 curl -sS "${H[@]}" -X POST "$BASE/delete_ontology" -d @"$D/retail.delete.json" | jq -e '.deleted == true'
 # 13 元信息
-curl -sS "$BASE/ontology_meta" | jq -e '.limits.max_document_bytes == 1048576'
+curl -sS "$BASE/ontology_meta" | jq -e '.limits.max_document_bytes == 10485760'
 
 
 # 14 默认查询排除未审核，显式审核筛选可查看

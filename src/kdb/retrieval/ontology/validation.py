@@ -78,7 +78,8 @@ def _strip(value):
 
 def _check_size(size):
     if size > MAX_DOCUMENT_BYTES:
-        raise OntologyError(ONTOLOGY_PAYLOAD_TOO_LARGE, 413, "文档超过 1MB 上限",
+        raise OntologyError(ONTOLOGY_PAYLOAD_TOO_LARGE, 413,
+                            "文档超过 %dMB 上限" % (MAX_DOCUMENT_BYTES // (1024 * 1024)),
                             [{"actual_bytes": size, "limit_bytes": MAX_DOCUMENT_BYTES}])
 
 

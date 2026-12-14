@@ -63,7 +63,7 @@ service 与 repository 的公开操作使用以下名称；失败后按ID回查�
 
 `validate_document` 接收对象或 JSON 对象字符串，按以下顺序处理：
 
-1. 解析对象，检查能否序列化为合法 JSON，按紧凑 UTF-8 字节数检查 1 MiB 上限。
+1. 解析对象，检查能否序列化为合法 JSON，按紧凑 UTF-8 字节数检查 10 MiB 上限。
 2. 检查 `schema_version`，当前只接受 `1.0`。
 3. 递归检查行控制保留字段，并去掉所有字符串值的首尾空白。`extensions` 子树跳过保留字段扫描。
 4. 以严格 Pydantic 模型检查结构、类型、枚举、必填项、数量和长度，拒绝未知字段。`client/product` 必须是小写编码，不自动转小写。
@@ -71,9 +71,9 @@ service 与 repository 的公开操作使用以下名称；失败后按ID回查�
 6. 按 NFKC + casefold 比较同集合名称、类内属性名、枚举内值和各节点别名的重复，存储保留去空白后的拼写。节点名称禁止点号和 ASCII 控制字符。
 7. 检查属性类型组合：array 需要 item_type，enum 需要 value_set，object 需要 ref；不适用的字段不能附带。
 8. 检查 identity、属性 ref/value_set、关系 subject/object、规则 applies_to、术语 refers_to 的目标是否存在。引用比较使用同样的名称折叠方式，不重写引用字符串。
-9. 补默认值、排除 None 后，再检查实际存储文档是否超过 1 MiB，并生成五个投影列。
+9. 补默认值、排除 None 后，再检查实际存储文档是否超过 10 MiB，并生成五个投影列。
 
-返回的校验问题最多 50 条，包含 `path/reason/message`。文档超过 200 KiB 会记录告警。JSON Schema 表达结构约束；跨节点唯一性、引用及字段组合仍由服务端逻辑检查。
+返回的校验问题最多 50 条，包含 `path/reason/message`。文档超过 2 MiB 会记录告警。JSON Schema 表达结构约束；跨节点唯一性、引用及字段组合仍由服务端逻辑检查。
 
 ## 8 个接口的实际行为
 

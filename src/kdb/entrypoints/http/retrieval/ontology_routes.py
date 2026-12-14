@@ -143,9 +143,11 @@ def ontology_meta():
             "cardinalities": schema.CARDINALITIES, "severities": schema.SEVERITIES,
             "reserved_fields": schema.RESERVED_FIELD_ORDER,
             "limits": {"max_document_bytes": schema.MAX_DOCUMENT_BYTES, "warn_document_bytes": schema.WARN_DOCUMENT_BYTES,
-                       "object_types": 200, "attributes_per_object": 200, "relations": 500, "value_sets": 200,
-                       "values_per_set": 100, "rules": 200, "terms": 500, "alias_per_node": 20,
-                       "name_chars": 128, "description_chars": 2048}}
+                       "object_types": schema.MAX_OBJECT_TYPES, "attributes_per_object": schema.MAX_ATTRIBUTES_PER_OBJECT,
+                       "relations": schema.MAX_RELATIONS, "value_sets": schema.MAX_VALUE_SETS,
+                       "values_per_set": schema.MAX_VALUES_PER_SET, "rules": schema.MAX_RULES,
+                       "terms": schema.MAX_TERMS, "alias_per_node": schema.MAX_ALIASES_PER_NODE,
+                       "name_chars": 128, "description_chars": 2048, "search_top_k": schema.MAX_SEARCH_TOP_K}}
 
 
 async def ontology_error_handler(request, exc):

@@ -15,6 +15,16 @@ ItemType = Literal["string", "integer", "number", "boolean", "date", "datetime",
 Cardinality = Literal["1:1", "1:N", "N:1", "N:M"]
 Severity = Literal["hard", "soft"]
 
+# 单本体集合与文档字段上限常量（schema.py 再导出，供 JSON Schema、校验与 /ontology_meta 复用）
+MAX_OBJECT_TYPES = 2000
+MAX_ATTRIBUTES_PER_OBJECT = 500
+MAX_RELATIONS = 5000
+MAX_VALUE_SETS = 2000
+MAX_VALUES_PER_SET = 500
+MAX_RULES = 2000
+MAX_TERMS = 10000
+MAX_ALIASES_PER_NODE = 50
+
 # 别名 1–128 字符；样例文本 ≤512 字符；列表长度由各字段的 max_length 控制
 AliasStr = Annotated[str, Field(min_length=1, max_length=128)]
 AliasList = List[AliasStr]
@@ -26,7 +36,7 @@ class _Node(BaseModel):
 
 class Attribute(_Node):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=512)
     data_type: DataType
     required: bool = False
@@ -39,17 +49,17 @@ class Attribute(_Node):
 
 class ObjectType(_Node):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=512)
     definition: str = Field(default="", max_length=2048)
     identity: List[str] = Field(min_length=1, max_length=10)
-    attributes: List[Attribute] = Field(min_length=1, max_length=200)
+    attributes: List[Attribute] = Field(min_length=1, max_length=MAX_ATTRIBUTES_PER_OBJECT)
     examples: ExampleList = Field(default_factory=list, max_length=20)
     llm_hints: Dict[str, Any] = Field(default_factory=dict)
 
 class Relation(_Node):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=512)
     subject: str = Field(min_length=1, max_length=128)
     predicate: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]{0,63}$")
@@ -62,14 +72,14 @@ class Relation(_Node):
 class EnumValue(_Node):
     value: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
     label: str = Field(min_length=1, max_length=128)
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=512)
 
 class ValueSet(_Node):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=512)
-    values: List[EnumValue] = Field(min_length=1, max_length=100)
+    values: List[EnumValue] = Field(min_length=1, max_length=MAX_VALUES_PER_SET)
 
 class Rule(_Node):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
@@ -82,7 +92,7 @@ class Rule(_Node):
 
 class Term(_Node):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[^.\x00-\x1f\x7f]+$")
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(min_length=1, max_length=2048)
     refers_to: Optional[str] = Field(default=None, max_length=256)
     examples: ExampleList = Field(default_factory=list, max_length=20)
@@ -91,17 +101,17 @@ class Term(_Node):
 class OntologyDocument(_Node):
     schema_version: Literal["1.0"]
     name: str = Field(min_length=1, max_length=255)
-    alias_name: AliasList = Field(default_factory=list, max_length=20)
+    alias_name: AliasList = Field(default_factory=list, max_length=MAX_ALIASES_PER_NODE)
     description: str = Field(default="", max_length=2048)
     client: str = Field(default="", max_length=64, pattern=r"^([a-z0-9][a-z0-9_.-]{0,63})?$")
     product: str = Field(default="", max_length=64, pattern=r"^([a-z0-9][a-z0-9_.-]{0,63})?$")
     language: str = Field(default="zh-CN", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
     definition: str = Field(default="", max_length=4096)
-    object_types: List[ObjectType] = Field(min_length=1, max_length=200)
-    relations: List[Relation] = Field(default_factory=list, max_length=500)
-    value_sets: List[ValueSet] = Field(default_factory=list, max_length=200)
-    rules: List[Rule] = Field(default_factory=list, max_length=200)
-    terms: List[Term] = Field(default_factory=list, max_length=500)
+    object_types: List[ObjectType] = Field(min_length=1, max_length=MAX_OBJECT_TYPES)
+    relations: List[Relation] = Field(default_factory=list, max_length=MAX_RELATIONS)
+    value_sets: List[ValueSet] = Field(default_factory=list, max_length=MAX_VALUE_SETS)
+    rules: List[Rule] = Field(default_factory=list, max_length=MAX_RULES)
+    terms: List[Term] = Field(default_factory=list, max_length=MAX_TERMS)
     examples: ExampleList = Field(default_factory=list, max_length=20)
     llm_hints: Dict[str, Any] = Field(default_factory=dict)
     extensions: Dict[str, Any] = Field(default_factory=dict)

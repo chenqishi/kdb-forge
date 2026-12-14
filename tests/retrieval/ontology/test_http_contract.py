@@ -120,7 +120,10 @@ def test_meta_route_openapi_and_no_database_dependency():
         raise AssertionError("meta must not construct a service")
     app.dependency_overrides[get_service] = unavailable
     client = TestClient(app)
-    assert client.get("/ontology_meta").json()["limits"]["max_document_bytes"] == 1048576
+    meta_limits = client.get("/ontology_meta").json()["limits"]
+    assert meta_limits["max_document_bytes"] == 10485760
+    assert meta_limits["terms"] == 10000
+    assert meta_limits["search_top_k"] == 10000
     spec = client.get("/openapi.json").json()
     assert {key: set(value) for key, value in spec["paths"].items()} == {
         "/ontology_meta": {"get"}, **{path: {"post"} for path in
