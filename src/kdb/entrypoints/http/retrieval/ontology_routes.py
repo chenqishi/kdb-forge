@@ -55,6 +55,7 @@ def list_ontology_nodes(client: ScopeQuery = None, product: ScopeQuery = None, a
                         min_level: Annotated[Optional[int], Query(ge=0, le=100)] = None,
                         max_level: Annotated[Optional[int], Query(ge=0, le=100)] = None,
                         include_deleted: bool = False,
+                        include_document: Annotated[bool, Query(description="默认不返回正文 data_json；传 true 时每项附带完整 data_json")] = False,
                         page: Annotated[int, Query(description="页码，从1开始")] = 1,
                         page_size: Annotated[int, Query(description="每页条数，1至100")] = schema.DEFAULT_PAGE_SIZE,
                         service: OntologyNodeService = Depends(get_node_service)):
@@ -62,7 +63,8 @@ def list_ontology_nodes(client: ScopeQuery = None, product: ScopeQuery = None, a
         client=client, product=product, app=app, ontology_id=ontology_id, node_type=node_type,
         status=status, audit_status=audit_status, usage=usage, scene=scene, q=q,
         min_level=min_level, max_level=max_level,
-        include_deleted=include_deleted, page=page, page_size=page_size,
+        include_deleted=include_deleted, include_document=include_document,
+        page=page, page_size=page_size,
     )
 
 
@@ -178,7 +180,8 @@ def register_ontology_routes(app):
     app.post("/update_ontology", **mutation)(update_ontology)
     app.post("/update_ontology_status", **mutation)(update_ontology_status)
     app.post("/delete_ontology", **mutation)(delete_ontology)
-    app.post("/list_ontology_nodes", response_model=NodeListResponse, **options)(list_ontology_nodes)
+    app.post("/list_ontology_nodes", response_model=NodeListResponse, response_model_exclude_none=True,
+             **options)(list_ontology_nodes)
     app.post("/get_ontology_node", response_model=NodeDetailResponse, **options)(get_ontology_node)
     app.post("/upsert_ontology_node", response_model=NodeDetailResponse, **options)(upsert_ontology_node)
     app.post("/audit_ontology_nodes", response_model=NodeAuditResponse, **options)(audit_ontology_nodes)

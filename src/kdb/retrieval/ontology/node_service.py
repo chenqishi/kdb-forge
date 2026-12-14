@@ -71,8 +71,8 @@ class OntologyNodeService:
                    status: Optional[str] = None, audit_status: str = "approved",
                    usage: Optional[str] = None, scene: Optional[str] = None, q: Optional[str] = None,
                    min_level: Optional[int] = None, max_level: Optional[int] = None,
-                   include_deleted: bool = False, page: int = 1,
-                   page_size: int = DEFAULT_PAGE_SIZE) -> Dict[str, Any]:
+                   include_deleted: bool = False, include_document: bool = False,
+                   page: int = 1, page_size: int = DEFAULT_PAGE_SIZE) -> Dict[str, Any]:
         if status is not None:
             _status(status, location="query")
         _status(audit_status, "audit_status", "query", allow_all=True)
@@ -104,8 +104,9 @@ class OntologyNodeService:
             min_level=min_level, max_level=max_level,
             include_deleted=include_deleted, limit=page_size, offset=(page - 1) * page_size,
         )
+        shape = _node_full if include_document else _node_meta
         return {"success": True, "message": "", "total": total, "page": page, "page_size": page_size,
-                "items": [_node_meta(r) for r in rows]}
+                "items": [shape(r) for r in rows]}
 
     def upsert_node(self, body: Any) -> Dict[str, Any]:
         node_type = _value(body, "node_type")

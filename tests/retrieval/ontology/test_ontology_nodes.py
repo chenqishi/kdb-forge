@@ -459,6 +459,11 @@ def test_converged_writes_keep_legacy_api_transparent_and_preserve_unchanged_aud
     all_nodes = node_svc.list_nodes(client="wayfair", product="ecommerce", ontology_id=oid, audit_status="all")["items"]
     # 1 manifest + 3 object_types + 2 relations + 2 value_sets + 1 rule + 1 term = 10 nodes
     assert len(all_nodes) == 10
+    assert all("data_json" not in node for node in all_nodes)
+    with_document = node_svc.list_nodes(client="wayfair", product="ecommerce", ontology_id=oid,
+                                        audit_status="all", include_document=True)["items"]
+    assert all(isinstance(node["data_json"], dict) for node in with_document)
+    assert {node["node_key"] for node in with_document} == {node["node_key"] for node in all_nodes}
 
     # Replace whole doc adding 1 new term without passing audit_status:
     # unchanged nodes keep approved; only manifest + new term become pending.
@@ -551,6 +556,16 @@ def test_node_http_routes_crud_dependency_guard_and_search():
     listed = client.post("/list_ontology_nodes", params={"app": "all", "audit_status": "all", "usage": "answer_policy"})
     assert listed.status_code == 200
     assert listed.json()["total"] == 1 and listed.json()["items"][0]["node_id"] == n2["node_id"]
+    # Default omits data_json; include_document=true attaches each node's full body.
+    assert "data_json" not in listed.json()["items"][0]
+    with_body = client.post("/list_ontology_nodes", params={
+        "app": "all", "audit_status": "all", "usage": "answer_policy", "include_document": "true"})
+    assert with_body.status_code == 200
+    body_node = with_body.json()["items"][0]
+    assert body_node["node_id"] == n2["node_id"]
+    assert body_node["data_json"] == n2["data_json"]
+    openapi_params = client.get("/openapi.json").json()["paths"]["/list_ontology_nodes"]["post"]["parameters"]
+    assert next(p for p in openapi_params if p["name"] == "include_document")["schema"]["default"] is False
 
     # Force delete Hub succeeds and soft-deletes.
     deleted = client.post("/delete_ontology_node", json={"node_id": n1["node_id"], "force": True})

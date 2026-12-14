@@ -279,6 +279,10 @@ class OntologyNodeFull(OntologyNodeMeta):
     data_json: Dict[str, Any]
 
 
+class OntologyNodeListItem(OntologyNodeMeta):
+    data_json: Optional[Dict[str, Any]] = Field(default=None, description="节点正文；仅 include_document=true 时返回")
+
+
 class NodeDetailResponse(_Success):
     node: OntologyNodeFull
 
@@ -287,7 +291,7 @@ class NodeListResponse(_Success):
     total: int
     page: int
     page_size: int
-    items: List[OntologyNodeMeta]
+    items: List[OntologyNodeListItem]
 
 
 class NodeAuditResponse(_Success):
